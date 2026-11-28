@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Duo表示判定テスト</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: -apple-system, BlinkMacSystemFont, "M PLUS 1p", "Noto Sans JP", sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    html,
+    body {
+      min-height: 100%;
+      margin: 0;
+      background: #10121c;
+      color: #f7f8ff;
+      -webkit-text-size-adjust: 100%;
+      text-size-adjust: 100%;
+    }
+
+    body {
+      min-height: 100dvh;
+      padding:
+        max(18px, env(safe-area-inset-top))
+        max(16px, env(safe-area-inset-right))
+        max(24px, env(safe-area-inset-bottom))
+        max(16px, env(safe-area-inset-left));
+    }
+
+    main {
+      width: min(100%, 720px);
+      margin: 0 auto;
+    }
+
+    h1 {
+      margin: 0 0 14px;
+      font-size: clamp(22px, 5vw, 34px);
+    }
+
+    .result {
+      margin-bottom: 14px;
+      padding: 18px;
+      border: 2px solid #68e4d4;
+      border-radius: 16px;
+      background: rgba(52, 63, 94, .78);
+    }
+
+    .resultLabel {
+      color: #aeb7d7;
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    #duoResult {
+      margin-top: 4px;
+      color: #68e4d4;
+      font-size: clamp(32px, 10vw, 58px);
+      font-weight: 900;
+      line-height: 1.1;
+    }
+
+    #confidence {
+      margin-top: 8px;
+      color: #dfe4f7;
+      font-size: 13px;
+      line-height: 1.6;
+    }
+
+    section {
+      margin-top: 14px;
+      padding: 15px;
+      border-radius: 14px;
+      background: #1b1f30;
+    }
+
+    h2 {
+      margin: 0 0 10px;
+      color: #d9def2;
+      font-size: 16px;
+    }
+
+    dl {
+      display: grid;
+      grid-template-columns: minmax(145px, 1fr) minmax(110px, 1fr);
+      gap: 7px 12px;
+      margin: 0;
+      font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    dt { color: #9ba5ca; }
+    dd {
+      min-width: 0;
+      margin: 0;
+      overflow-wrap: anywhere;
+      text-align: right;
+    }
+
+    .note {
+      margin: 10px 0 0;
+      color: #adb5d1;
+      font-size: 12px;
+      line-height: 1.65;
+    }
+
+    button {
+      width: 100%;
+      margin-top: 14px;
+      padding: 13px 16px;
+      border: 2px solid #68e4d4;
+      border-radius: 999px;
+      background: transparent;
+      color: #68e4d4;
+      font: inherit;
+      font-weight: 900;
+    }
+
+    #copyStatus {
+      min-height: 1.5em;
+      margin: 6px 0 0;
+      color: #68e4d4;
+      font-size: 12px;
+      text-align: center;
+    }
+
+    #history {
+      margin: 0;
+      padding-left: 22px;
+      color: #c8cee5;
+      font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    }
+
+    .safeProbe {
+      position: fixed;
+      top: env(safe-area-inset-top);
+      right: env(safe-area-inset-right);
+      bottom: env(safe-area-inset-bottom);
+      left: env(safe-area-inset-left);
+      z-index: -1;
+      visibility: hidden;
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+  <div id="safeProbe" class="safeProbe" aria-hidden="true"></div>
+  <main>
+    <h1>Duo表示判定テスト</h1>
+
+    <div class="result">
+      <div class="resultLabel">検証用の暫定判定</div>
+      <div id="duoResult">計測中</div>
+      <div id="confidence"></div>
+    </div>
+
+    <section>
+      <h2>現行ページで使っている判定</h2>
+      <dl id="currentJudgement"></dl>
+      <p class="note">現行ページはDuo A/Cを直接識別していません。ここには実際に使用中のCSS条件とフレーム計算結果を表示します。</p>
+    </section>
+
+    <section>
+      <h2>画面の実測値</h2>
+      <dl id="measurements"></dl>
+    </section>
+
+    <section>
+      <h2>変化履歴（新しい順）</h2>
+      <ol id="history"></ol>
+    </section>
+
+    <button id="copyButton" type="button">診断結果をコピー</button>
+    <p id="copyStatus" role="status"></p>
+  </main>
+
+  <script>
+    (() => {
+      const ASSET_RATIO = 1152 / 2040;
+      const DUO_PORTRAIT_SPLIT = 0.69;
+      const history = [];
+      let lastSignature = "";
+      let latestReport = "";
+
+      const round = (value, digits = 2) => {
+        const number = Number(value);
+        return Number.isFinite(number) ? number.toFixed(digits) : "未取得";
+      };
+
+      const addRows = (target, rows) => {
+        target.replaceChildren();
+        rows.forEach(([label, value]) => {
+          const dt = document.createElement("dt");
+          const dd = document.createElement("dd");
+          dt.textContent = label;
+          dd.textContent = value;
+          target.append(dt, dd);
+        });
+      };
+
+      function measure() {
+        const vv = window.visualViewport;
+        const visualScale = Number(vv?.scale) || 1;
+        const correctedVisualWidth = (Number(vv?.width) || 0) * visualScale;
+        const correctedVisualHeight = (Number(vv?.height) || 0) * visualScale;
+
+        // select.jsのsyncAppViewportHeight()と同じ寸法決定方法。
+        const resolvedWidth = Math.max(
+          correctedVisualWidth,
+          Number(window.innerWidth) || 0,
+          Number(document.documentElement.clientWidth) || 0
+        );
+        const resolvedHeight = Math.max(
+          correctedVisualHeight,
+          Number(window.innerHeight) || 0,
+          Number(document.documentElement.clientHeight) || 0
+        );
+        const ratio = resolvedWidth / Math.max(1, resolvedHeight);
+        const dpr = Math.max(1, Number(window.devicePixelRatio) || 1);
+        const viewportDeviceWidth = Math.max(1, Math.round(resolvedWidth * dpr));
+        const targetDeviceWidth = Math.min(
+          viewportDeviceWidth,
+          Math.max(1, Math.round(resolvedHeight * ASSET_RATIO * dpr))
+        );
+        const gutterDeviceWidth = Math.floor((viewportDeviceWidth - targetDeviceWidth) / 2);
+        const frameDeviceWidth = viewportDeviceWidth - gutterDeviceWidth * 2;
+        const frameWidth = frameDeviceWidth / dpr;
+        const frameGutter = gutterDeviceWidth / dpr;
+        const frameLayout = frameWidth >= 440 ? "expanded" : "compact";
+        const isLandscape = resolvedWidth > resolvedHeight;
+        const isNarrowCss = matchMedia("(max-aspect-ratio: 48 / 85)").matches;
+        const orientationCss = matchMedia("(orientation: landscape)").matches ? "landscape" : "portrait";
+
+        // 添付された実機画像の縦横比（A≒0.674、C≒0.704）の中間値で仮分類。
+        const duo = isLandscape
+          ? "Duo B"
+          : ratio < DUO_PORTRAIT_SPLIT
+            ? "Duo A"
+            : "Duo C";
+
+        const safeProbe = document.getElementById("safeProbe").getBoundingClientRect();
+        const safeTop = Math.max(0, safeProbe.top);
+        const safeRight = Math.max(0, resolvedWidth - safeProbe.right);
+        const safeBottom = Math.max(0, resolvedHeight - safeProbe.bottom);
+        const safeLeft = Math.max(0, safeProbe.left);
+        const standalone = matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+
+        const currentRows = [
+          ["CSS orientation", orientationCss],
+          ["48:85以下の補正", isNarrowCss ? "対象" : "対象外"],
+          ["frameLayout", frameLayout],
+          ["計算後フレーム幅", `${round(frameWidth)} CSS px`],
+          ["左右余白（片側）", `${round(frameGutter)} CSS px`]
+        ];
+
+        const measurementRows = [
+          ["resolved W × H", `${round(resolvedWidth)} × ${round(resolvedHeight)}`],
+          ["resolved縦横比", round(ratio, 5)],
+          ["inner W × H", `${window.innerWidth} × ${window.innerHeight}`],
+          ["client W × H", `${document.documentElement.clientWidth} × ${document.documentElement.clientHeight}`],
+          ["visual W × H", vv ? `${round(vv.width)} × ${round(vv.height)}` : "非対応"],
+          ["visual scale", vv ? round(vv.scale, 4) : "非対応"],
+          ["visual offset L / T", vv ? `${round(vv.offsetLeft)} / ${round(vv.offsetTop)}` : "非対応"],
+          ["screen W × H", `${screen.width} × ${screen.height}`],
+          ["screen avail W × H", `${screen.availWidth} × ${screen.availHeight}`],
+          ["devicePixelRatio", round(dpr, 4)],
+          ["物理相当 W × H", `${Math.round(resolvedWidth * dpr)} × ${Math.round(resolvedHeight * dpr)}`],
+          ["screen.orientation", `${screen.orientation?.type || "未取得"} / ${screen.orientation?.angle ?? "未取得"}`],
+          ["window.orientation", String(window.orientation ?? "未取得")],
+          ["standalone", standalone ? "はい" : "いいえ"],
+          ["safe-area T/R/B/L", `${round(safeTop)} / ${round(safeRight)} / ${round(safeBottom)} / ${round(safeLeft)}`],
+          ["userAgent", navigator.userAgent]
+        ];
+
+        document.getElementById("duoResult").textContent = duo;
+        document.getElementById("confidence").textContent = isLandscape
+          ? "横長のためDuo B判定です。"
+          : `縦長時は resolved縦横比 ${round(ratio, 5)} を暫定境界 ${DUO_PORTRAIT_SPLIT} と比較しています。`;
+        addRows(document.getElementById("currentJudgement"), currentRows);
+        addRows(document.getElementById("measurements"), measurementRows);
+
+        const signature = [duo, resolvedWidth, resolvedHeight, window.innerWidth, window.innerHeight, vv?.width, vv?.height, vv?.scale].join(":");
+        if (signature !== lastSignature) {
+          lastSignature = signature;
+          history.unshift(`${new Date().toLocaleTimeString("ja-JP")}  ${duo}  ${round(resolvedWidth, 0)}×${round(resolvedHeight, 0)}  ratio=${round(ratio, 5)}`);
+          history.splice(8);
+          const list = document.getElementById("history");
+          list.replaceChildren(...history.map(text => {
+            const li = document.createElement("li");
+            li.textContent = text;
+            return li;
+          }));
+        }
+
+        latestReport = [
+          `判定: ${duo}`,
+          ...currentRows.map(([key, value]) => `${key}: ${value}`),
+          ...measurementRows.map(([key, value]) => `${key}: ${value}`)
+        ].join("\n");
+      }
+
+      let timer = 0;
+      function scheduleMeasure() {
+        clearTimeout(timer);
+        measure();
+        timer = setTimeout(measure, 100);
+      }
+
+      window.addEventListener("resize", scheduleMeasure, { passive: true });
+      window.addEventListener("orientationchange", scheduleMeasure, { passive: true });
+      window.addEventListener("pageshow", scheduleMeasure, { passive: true });
+      window.visualViewport?.addEventListener("resize", scheduleMeasure, { passive: true });
+      window.visualViewport?.addEventListener("scroll", scheduleMeasure, { passive: true });
+      screen.orientation?.addEventListener("change", scheduleMeasure);
+
+      document.getElementById("copyButton").addEventListener("click", async () => {
+        const status = document.getElementById("copyStatus");
+        try {
+          await navigator.clipboard.writeText(latestReport);
+          status.textContent = "コピーしました";
+        } catch {
+          status.textContent = "コピーできませんでした。画面をスクリーンショットしてください。";
+        }
+      });
+
+      measure();
+      setTimeout(measure, 300);
+      setTimeout(measure, 1000);
+    })();
+  </script>
+</body>
+</html>

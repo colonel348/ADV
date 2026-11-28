@@ -22,6 +22,7 @@ body {
   overflow: hidden;
   background: #000;
   font-family: var(--app-font-family);
+  -webkit-tap-highlight-color: transparent;
   /* Safariの狭いFold画面だけで一部の文字が自動拡大されるのを防ぐ。 */
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
@@ -225,16 +226,15 @@ body.event-start-leaving #previewEventName {
 #characterHint {
   position: absolute;
   left: 50%;
-  top: 65%;
+  top: 68%;
   transform: translate(-50%, -50%);
-  padding: 4px 55px;
+  padding: 0 110px;
   color: #fff;
-  font-size: 20px;
-  font-weight: 700;
-  letter-spacing: .14em;
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: .1em;
   white-space: nowrap;
-  background: linear-gradient(90deg, transparent, rgba(0,0,0,.5) 20% 80%, transparent);
-  text-shadow: 0 2px 10px rgba(0,0,0,.75);
+  background: linear-gradient(90deg, transparent, rgba(50, 50, 70, .6) 20% 80%, transparent);
   animation: hintBlink 2.4s ease-in-out infinite;
 }
 
@@ -336,8 +336,8 @@ body.event-start-leaving #previewEventName {
   inset: 0;
   z-index: -1;
   color: transparent;
-  -webkit-text-stroke: 3px rgba(255,255,255,.96);
-  text-stroke: 3px rgba(255,255,255,.96);
+  -webkit-text-stroke: 6px rgba(255,255,255,.96);
+  text-stroke: 6px rgba(255,255,255,.96);
 }
 
 .characterCursor {
@@ -444,7 +444,7 @@ body.event-start-leaving #previewEventName {
     opacity .3s ease;
 }
 
-.modeChoice:active { transform: scale(.98); }
+.modeChoice:active { transform: scale(.99); }
 .modeChoice.mode-dimmed {
   filter: brightness(.58) saturate(.75);
   opacity: .72;
@@ -453,16 +453,31 @@ body.event-start-leaving #previewEventName {
   --mode-bg-top: #f3aec9;
   --mode-bg-bottom: #dc7ca2;
   --mode-corner: #ff8fbd;
+  --mode-press-cover: rgba(255, 132, 184, .3);
+  --mode-press-edge: rgba(255, 148, 194, .64);
+  --mode-press-inner: rgba(255, 118, 176, .46);
+  --mode-press-glow: rgba(255, 126, 181, .54);
+  --mode-press-glow-soft: rgba(255, 102, 166, .24);
 }
 .modeChoice[data-mode="S"] {
   --mode-bg-top: #f2b26f;
   --mode-bg-bottom: #dc8745;
   --mode-corner: #ffc16e;
+  --mode-press-cover: rgba(255, 180, 94, .3);
+  --mode-press-edge: rgba(255, 194, 112, .64);
+  --mode-press-inner: rgba(255, 163, 72, .46);
+  --mode-press-glow: rgba(255, 168, 78, .54);
+  --mode-press-glow-soft: rgba(255, 139, 45, .24);
 }
 .modeChoice[data-mode="C"] {
   --mode-bg-top: #b6a7ec;
   --mode-bg-bottom: #8d7ed0;
   --mode-corner: #c3b6ff;
+  --mode-press-cover: rgba(185, 157, 255, .3);
+  --mode-press-edge: rgba(198, 175, 255, .64);
+  --mode-press-inner: rgba(168, 132, 255, .46);
+  --mode-press-glow: rgba(174, 140, 255, .54);
+  --mode-press-glow-soft: rgba(145, 105, 242, .24);
 }
 .modeChoice[data-mode].mode-empty {
   --mode-bg-top: #b7b7bf;
@@ -871,26 +886,43 @@ body.event-start-leaving #previewEventName {
 }
 
 #decideBtn.pressed {
-  animation: decideGlow .45s ease-out forwards;
+  animation: decideGlow .32s cubic-bezier(.22, .61, .36, 1) both;
 }
 
 @keyframes decideGlow {
   0% {
-    box-shadow: 0 0 0 rgba(255,255,255,0);
+    background-color: rgba(39, 49, 79, .42);
+    border-color: #70e4d5;
+    color: #70e4d5;
+    box-shadow: none;
     filter: brightness(1);
   }
-  35% {
+  56% {
+    background-color: rgba(112, 225, 214, .78);
+    border-color: #8ff5e8;
+    color: #92f7ea;
     box-shadow:
-      0 0 18px rgba(255,255,255,.8),
-      0 0 38px rgba(255,255,255,.5);
-    filter: brightness(1.22);
+      inset 0 0 15px rgba(105, 244, 226, .5),
+      0 0 6px 1px rgba(110, 240, 224, .62),
+      0 0 13px 3px rgba(112, 228, 213, .5),
+      0 0 22px 4px rgba(78, 213, 199, .2);
+    filter: brightness(1.14) saturate(1.02);
   }
   100% {
+    background-color: rgba(88, 190, 184, .68);
+    border-color: #79eadd;
+    color: #80ecdf;
     box-shadow:
-      0 0 12px rgba(255,255,255,.28),
-      0 0 24px rgba(255,255,255,.16);
-    filter: brightness(1.08);
+      inset 0 0 12px rgba(92, 231, 215, .4),
+      0 0 5px 1px rgba(96, 228, 212, .56),
+      0 0 11px 2px rgba(112, 228, 213, .42),
+      0 0 18px 3px rgba(78, 213, 199, .17);
+    filter: brightness(1.09) saturate(1.01);
   }
+}
+
+#viewport.decision-activating #decideBtn {
+  pointer-events: none;
 }
 
 .decideBtn-ps {
@@ -2111,9 +2143,9 @@ body.preview-starting.preview-black-transition #previewStartFlash::after {
 #modeHomeMessage {
   position: relative;
   flex: 0 0 72px;
-  width: min(84vw, calc(100% - 32px), calc(var(--mode-home-line-width, 24.5em) + 40px));
+  width: min(100%, calc(var(--mode-home-line-width, 24.5em) + 28px));
   height: 72px;
-  padding: 8px 20px;
+  padding: 8px 14px;
   box-sizing: border-box;
   display: flex;
   align-items: center;
@@ -2122,7 +2154,7 @@ body.preview-starting.preview-black-transition #previewStartFlash::after {
   background: transparent;
   isolation: isolate;
   color: #fff;
-  font-size: var(--mode-message-font-size);
+  font-size: var(--mode-home-effective-font-size, var(--mode-message-font-size));
   font-weight: 700;
   line-height: 1.35;
   letter-spacing: .02em;
@@ -2263,6 +2295,61 @@ body.preview-starting.preview-black-transition #previewStartFlash::after {
 .modeChoice.mode-empty {
   filter: grayscale(.85) brightness(.78);
   opacity: .72;
+}
+
+/* ①モード決定時：参考動画のようにカード全面を白～水色の光で覆う。 */
+.modePressGlow {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  display: block;
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+  background: var(--mode-press-cover);
+  box-shadow: inset 0 0 16px var(--mode-press-inner);
+  mix-blend-mode: screen;
+  will-change: opacity;
+}
+
+#viewport.mode-choice-activating .modeChoice {
+  pointer-events: none;
+}
+
+.modeChoice.mode-pressed {
+  transform: none;
+  animation: modeChoicePressGlow .32s cubic-bezier(.22, .61, .36, 1) both;
+}
+
+.modeChoice.mode-pressed .modePressGlow {
+  animation: modePressCover .32s cubic-bezier(.22, .61, .36, 1) both;
+}
+
+@keyframes modeChoicePressGlow {
+  0% {
+    filter: brightness(1);
+    box-shadow: 0 7px 18px rgba(0,0,0,.34);
+  }
+  56% {
+    filter: brightness(1.09) saturate(.98);
+    box-shadow:
+      0 0 8px 1px var(--mode-press-edge),
+      0 0 18px 4px var(--mode-press-glow),
+      0 0 32px 7px var(--mode-press-glow-soft);
+  }
+  100% {
+    filter: brightness(1.06) saturate(.99);
+    box-shadow:
+      0 0 7px 1px var(--mode-press-edge),
+      0 0 15px 3px var(--mode-press-glow),
+      0 0 26px 6px var(--mode-press-glow-soft);
+  }
+}
+
+@keyframes modePressCover {
+  0% { opacity: 0; }
+  56% { opacity: .68; }
+  100% { opacity: .5; }
 }
 
 /* レベル選択は廃止。イベント一覧では選択モードの全Lvを表示する。 */
@@ -2740,11 +2827,6 @@ body.preview-starting.preview-black-transition #previewStartFlash::after {
 
 /* 横長時も文字を画面幅ではなく、縦長素材の実表示幅に合わせて縮小する。 */
 @media (orientation: landscape) {
-  #characterHint {
-    padding: min(4px, .6dvh) min(55px, 8.3dvh);
-    font-size: min(20px, 3dvh);
-  }
-
   #characterName {
     right: min(48px, 7.2dvh);
     bottom: min(48px, 5.3dvh);
@@ -2760,8 +2842,8 @@ body.preview-starting.preview-black-transition #previewStartFlash::after {
   }
 
   #characterNameText::before {
-    -webkit-text-stroke-width: min(3px, .45dvh);
-    text-stroke-width: min(3px, .45dvh);
+    -webkit-text-stroke-width: min(6px, .9dvh);
+    text-stroke-width: min(6px, .9dvh);
   }
 
   #modeHomeMessage {

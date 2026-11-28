@@ -38,7 +38,7 @@
     <span class="eventLevelStatusLabel">ランク</span>
     <span id="eventLevelStatusValue" class="eventLevelStatusValue">0</span>
   </div>
-  <button id="rankResultOverlay" type="button" aria-label="ランクアップ結果。タップして進む">
+  <button id="rankResultOverlay" type="button" aria-label="ランクアップ結果">
     <span id="rankResultParticles" class="rankResultParticles" aria-hidden="true"></span>
     <span class="rankResultPanel">
       <span id="rankResultUpLabel" class="rankResultUpLabel"><span class="rankResultTitleText">ランクUP<span class="rankResultBang">!</span></span></span>
@@ -57,7 +57,6 @@
         <span id="rankResultGaugeFill" class="rankResultGaugeFill"></span>
         <span class="rankResultGaugeShine"></span>
       </span>
-      <span id="rankResultTapPrompt" class="rankResultTapPrompt">タップして進む</span>
     </span>
   </button>
   <div id="viewport">
@@ -90,16 +89,19 @@
         <button class="modeChoice" data-mode="R" data-story="REFRESH" type="button">
           <span class="modeChoiceVisual"><img class="modeChoiceImage" src="../img/romance-mode.png" alt=""></span>
           <span class="modeChoiceText"><span class="modeChoiceLabel">休息</span><span class="modeChoiceEnglish">REFRESH</span></span>
+          <span class="modePressGlow" aria-hidden="true"></span>
           <img class="modeLockIcon" src="../img/lock-icon-hd.png" alt="" aria-hidden="true">
         </button>
         <button class="modeChoice" data-mode="S" data-story="SERIOUS" type="button">
           <span class="modeChoiceVisual"><img class="modeChoiceImage" src="../img/serious-mode.png" alt=""></span>
           <span class="modeChoiceText"><span class="modeChoiceLabel">特訓</span><span class="modeChoiceEnglish">SERIOUS</span></span>
+          <span class="modePressGlow" aria-hidden="true"></span>
           <img class="modeLockIcon" src="../img/lock-icon-hd.png" alt="" aria-hidden="true">
         </button>
         <button class="modeChoice" data-mode="C" data-story="CONTROL" type="button">
           <span class="modeChoiceVisual"><img class="modeChoiceImage" src="../img/control-mode.png" alt=""></span>
           <span class="modeChoiceText"><span class="modeChoiceLabel">調教</span><span class="modeChoiceEnglish">CONTROL</span></span>
+          <span class="modePressGlow" aria-hidden="true"></span>
           <img class="modeLockIcon" src="../img/lock-icon-hd.png" alt="" aria-hidden="true">
         </button>
       </div>

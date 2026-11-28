@@ -60,6 +60,11 @@ function syncAppViewportHeight() {
   );
   document.documentElement.dataset.frameLayout =
     messageWidthProgress >= 0.5 ? "expanded" : "compact";
+
+  const modeMessagePanel = document.getElementById("modeHomeMessage");
+  if (modeMessagePanel?.dataset.message) {
+    setModeHomeMessageWidth(modeMessagePanel, modeMessagePanel.dataset.message);
+  }
 }
 
 function scheduleAppViewportHeightSync() {
@@ -125,8 +130,13 @@ let rankResultTapHandler = null;
 let modeHomeTypingTimer = null;
 let modeHomeShowTimer = null;
 let modeHomeAutoHideTimer = null;
+let modeSelectionTimer = null;
+let modeSelectionPending = false;
+let eventDecisionTimer = null;
+let eventDecisionPending = false;
 let modeHomeLoadSequence = 0;
 let deferredSelectionIntroStart = null;
+const SELECTION_PRESS_DELAY = 220;
 const PREVIEW_PLACE_DISPLAY_TIME = 1500;
 const PREVIEW_PLACE_FADE_TIME = 350;
 const SELECTION_ACTION_SWITCH_BEFORE = 0.16;
@@ -900,10 +910,34 @@ function typeModeHomeMessage(message) {
 
 function setModeHomeMessageWidth(panel, message) {
   const lineLengths = String(message || "")
-    .split("　")
+    .split("\u3000")
     .map(line => Array.from(line).length);
-  const longestLine = Math.min(24, Math.max(6, ...lineLengths));
+  const longestLine = Math.max(6, ...lineLengths);
   const widthWithSpacing = longestLine + Math.max(0, longestLine - 1) * 0.02;
+
+  // Duo Aでは24文字を16pxのまま表示できないため、実際のフレーム内幅にだけ合わせる。
+  // Duo Cなど十分な幅がある画面では基準の16pxをそのまま使う。
+  const stage = panel.parentElement;
+  const stageStyle = stage ? getComputedStyle(stage) : null;
+  const stageHorizontalPadding = stageStyle
+    ? (parseFloat(stageStyle.paddingLeft) || 0) + (parseFloat(stageStyle.paddingRight) || 0)
+    : 0;
+  const availablePanelWidth = Math.max(
+    0,
+    (stage?.clientWidth || document.getElementById("viewport")?.clientWidth || window.innerWidth) -
+      stageHorizontalPadding
+  );
+  const panelHorizontalPadding = 28;
+  const availableTextWidth = Math.max(0, availablePanelWidth - panelHorizontalPadding);
+  const fittedFontSize = Math.max(
+    12,
+    Math.min(16, availableTextWidth / widthWithSpacing)
+  );
+
+  panel.style.setProperty(
+    "--mode-home-effective-font-size",
+    `${fittedFontSize.toFixed(2)}px`
+  );
   panel.style.setProperty("--mode-home-line-width", `${widthWithSpacing.toFixed(2)}em`);
 }
 
@@ -927,7 +961,9 @@ async function showModeHomeMessage() {
   modeHomeShowTimer = null;
   stopModeHomeTyping();
   textElement.textContent = "";
+  delete panel.dataset.message;
   panel.style.removeProperty("--mode-home-line-width");
+  panel.style.removeProperty("--mode-home-effective-font-size");
   panel.classList.remove("show");
 
   let message = "";
@@ -946,6 +982,7 @@ async function showModeHomeMessage() {
       return;
     }
     setModeHomeMessageWidth(panel, message);
+    panel.dataset.message = message;
     panel.classList.add("show");
     typingStarted = true;
     typeModeHomeMessage(message);
@@ -977,6 +1014,13 @@ async function showModeHomeMessage() {
 }
 
 function showModeSelection(onReady = null, restartCommonVideo = true) {
+  clearTimeout(modeSelectionTimer);
+  modeSelectionTimer = null;
+  modeSelectionPending = false;
+  document.getElementById("viewport").classList.remove("mode-choice-activating");
+  document.querySelectorAll(".modeChoice.mode-pressed").forEach(button => {
+    button.classList.remove("mode-pressed");
+  });
   evtIdx = -1;
   evtId = "";
   tgtEvtData = null;
@@ -1010,12 +1054,18 @@ function showModeSelection(onReady = null, restartCommonVideo = true) {
 
 function selectMode(mode) {
   const button = document.querySelector(`.modeChoice[data-mode="${mode}"]`);
-  if (!button || button.disabled) return;
+  if (!button || button.disabled || modeSelectionPending) return;
+  modeSelectionPending = true;
+  button.classList.add("mode-pressed");
+  document.getElementById("viewport").classList.add("mode-choice-activating");
   document.getElementById("selectControlArea").classList.remove("show");
   selectedMode = mode;
   initialEvtId = "";
   hideModeHomeMessage();
-  setScreen("event", true);
+  modeSelectionTimer = setTimeout(() => {
+    modeSelectionTimer = null;
+    setScreen("event", true);
+  }, SELECTION_PRESS_DELAY);
 }
 
 function updateLevelSelector() {
@@ -1316,19 +1366,34 @@ function preloadSelectedEventPlayback(evt) {
 }
 
 function enterEventPreview() {
-  if (!tgtEvtData || isEventLocked(tgtEvtData)) return;
+  if (eventDecisionPending || !tgtEvtData || isEventLocked(tgtEvtData)) return;
   const viewport = document.getElementById("viewport");
   const previewEvtId = tgtEvtData.evtId;
   // ②でアイドル読込が始まる前に③へ進んだ場合も、ここで必ず本編の準備を始める。
   preloadSelectedEventPlayback(tgtEvtData);
   viewport.classList.remove("preview-controls-visible", "preview-button-visible");
   clearTimeout(selectionChangeTimer);
+  clearTimeout(eventDecisionTimer);
+  eventDecisionPending = true;
   decideBtn.classList.add("pressed");
   setTimeout(() => decideBtn.classList.remove("pressed"), 500);
-  viewport.classList.add("screen-transitioning", "decision-leaving");
-  fade.classList.add("show");
+  viewport.classList.add("decision-activating");
 
-  selectionChangeTimer = setTimeout(() => {
+  eventDecisionTimer = setTimeout(() => {
+    eventDecisionTimer = null;
+    if (screen !== "event" || tgtEvtData?.evtId !== previewEvtId) {
+      eventDecisionPending = false;
+      viewport.classList.remove("decision-activating");
+      decideBtn.classList.remove("pressed");
+      return;
+    }
+
+    eventDecisionPending = false;
+    viewport.classList.remove("decision-activating");
+    viewport.classList.add("screen-transitioning", "decision-leaving");
+    fade.classList.add("show");
+
+    selectionChangeTimer = setTimeout(() => {
     screen = "preview";
     viewport.dataset.screen = screen;
     viewport.classList.remove("decision-leaving");
@@ -1388,7 +1453,8 @@ function enterEventPreview() {
         revealPreview();
       }, PREVIEW_PLACE_FADE_TIME);
     }, PREVIEW_PLACE_DISPLAY_TIME);
-  }, 500);
+    }, 500);
+  }, SELECTION_PRESS_DELAY);
 }
 
 function returnToEventSelection() {
@@ -1785,6 +1851,11 @@ function stopSelectionVideos() {
 }
 
 function showEventSelection(restartCommonVideo = true, onVideoReady = null) {
+  clearTimeout(eventDecisionTimer);
+  eventDecisionTimer = null;
+  eventDecisionPending = false;
+  document.getElementById("viewport").classList.remove("decision-activating");
+  decideBtn.classList.remove("pressed");
   evtIdx = -1;
   evtId = "";
   tgtEvtData = null;

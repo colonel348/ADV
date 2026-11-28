@@ -1347,7 +1347,7 @@ function countContinuousA(index) {
 function getATextTime(aTotal) {
 
   if (aTotal === 2) {
-    return 4300;
+    return 5000;
   }
 
   if (aTotal >= 3) {

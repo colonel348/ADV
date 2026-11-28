@@ -24,7 +24,7 @@
 
   { evtId: "SA-R2", evtNm: "一緒に長風呂してリラックスする", fadeEvt: "1", plcNm: "バスルーム"},
 
-  { evtId: "SA-C1", evtNm: "廊下で上半身裸になるよう命じる", fadeEvt: "2", plcNm: "神山高校 - 廊下"},
+  { evtId: "SA-C1", evtNm: "上半身裸になることを命じる", fadeEvt: "2", plcNm: "神山高校 - 廊下"},
 
   { evtId: "SA-C3", evtNm: "同級生の前で辱めを受けさせる", fadeEvt: "1", plcNm: "神山高校 - 教室"}
 
