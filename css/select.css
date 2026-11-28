@@ -6,8 +6,8 @@
   --app-frame-width: 56.47058824dvh;
   --media-frame-width: min(100vw, var(--app-frame-width));
   --media-frame-gutter: calc((100vw - var(--media-frame-width)) / 2);
-  --mode-message-font-size: 16px;
-  --event-message-font-size: 15px;
+  --mode-message-font-size: clamp(12px, 3.333333cqw, 16px);
+  --event-message-font-size: clamp(11.25px, 3.125cqw, 15px);
 }
 
 html:root,
@@ -43,6 +43,8 @@ button { font: inherit; }
   width: var(--media-frame-width);
   height: var(--app-height);
   margin: 0 0 0 var(--media-frame-gutter);
+  /* 子要素の cqw は端末全体ではなく、1152:2040 の表示領域を基準にする。 */
+  container-type: inline-size;
   overflow: hidden;
   opacity: 0;
   transition: opacity .8s ease;
@@ -249,7 +251,7 @@ body.event-start-leaving #previewEventName {
   z-index: 2;
   min-width: 300px;
   color: #333;
-  font-size: clamp(46px, 8vw, 68px);
+  font-size: clamp(46px, 8cqw, 68px);
   font-weight: 900;
   text-align: right;
   letter-spacing: .04em;
@@ -410,7 +412,7 @@ body.event-start-leaving #previewEventName {
 }
 
 #modePanel {
-  width: min(90vw, 1440px);
+  width: min(90cqw, 1440px);
   display: flex;
   flex-direction: column;
   gap: clamp(20px, 5vh, 40px);
@@ -420,7 +422,7 @@ body.event-start-leaving #previewEventName {
 
 .modeChoice {
   --mode-image-width: 32%;
-  --mode-image-right-space: clamp(16px, 2.5vw, 32px);
+  --mode-image-right-space: clamp(16px, 2.5cqw, 32px);
   --mode-bg-top: #efacc7;
   --mode-bg-bottom: #d979a0;
   --mode-corner: #ff7ab8;
@@ -492,8 +494,8 @@ body.event-start-leaving #previewEventName {
   position: absolute;
   z-index: 4;
   inset: 0 auto auto 0;
-  width: clamp(46px, 7vw, 82px);
-  height: clamp(46px, 7vw, 82px);
+  width: clamp(46px, 7cqw, 82px);
+  height: clamp(46px, 7cqw, 82px);
   background: var(--mode-corner);
   clip-path: polygon(0 0, 100% 0, 0 100%);
   pointer-events: none;
@@ -503,11 +505,11 @@ body.event-start-leaving #previewEventName {
   content: attr(data-story);
   position: absolute;
   z-index: 0;
-  right: clamp(6px, 1vw, 16px);
+  right: clamp(6px, 1cqw, 16px);
   top: 54%;
   color: transparent;
   -webkit-text-fill-color: transparent;
-  -webkit-text-stroke: clamp(1.4px, .18vw, 2.2px) rgba(255,255,255,.1);
+  -webkit-text-stroke: clamp(1.4px, .18cqw, 2.2px) rgba(255,255,255,.1);
   font-family: var(--app-font-family);
   font-size: clamp(54px, 10vh, 112px);
   font-weight: 900;
@@ -527,10 +529,10 @@ body.event-start-leaving #previewEventName {
   align-items: center;
   justify-content: center;
   box-sizing: border-box;
-  padding: 0 clamp(6px, 1vw, 14px) 0 0;
+  padding: 0 clamp(6px, 1cqw, 14px) 0 0;
   color: white;
   background: transparent;
-  font-size: clamp(23px, 7vw, 46px);
+  font-size: clamp(23px, 7cqw, 46px);
   font-weight: 900;
   letter-spacing: .06em;
   opacity: .86;
@@ -541,7 +543,7 @@ body.event-start-leaving #previewEventName {
   order: 2;
   margin-top: .9em;
   font-family: var(--app-font-family);
-  font-size: clamp(14px, 2.2vw, 20px);
+  font-size: clamp(14px, 2.2cqw, 20px);
   font-weight: 800;
   line-height: 1;
   letter-spacing: .04em;
@@ -575,14 +577,14 @@ body.event-start-leaving #previewEventName {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: clamp(7px, 1.2vw, 13px);
+  gap: clamp(7px, 1.2cqw, 13px);
   margin-top: clamp(9px, 1.6vh, 15px);
 }
 
 .modeAvailabilityDiamond {
   --diamond-off-color: #535361;
-  width: clamp(10px, 1.8vw, 17px);
-  height: clamp(10px, 1.8vw, 17px);
+  width: clamp(10px, 1.8cqw, 17px);
+  height: clamp(10px, 1.8cqw, 17px);
   box-sizing: border-box;
   border: 2px solid var(--diamond-off-color);
   border-radius: 2px;
@@ -606,7 +608,7 @@ body.event-start-leaving #previewEventName {
   flex: 0 0 var(--mode-image-width);
   width: var(--mode-image-width);
   height: 100%;
-  margin: 0 clamp(4px, .8vw, 12px) 0 0;
+  margin: 0 clamp(4px, .8cqw, 12px) 0 0;
   overflow: hidden;
   background: transparent;
   opacity: .84;
@@ -984,7 +986,7 @@ body.event-start-leaving #previewEventName {
 }
 
 @media (orientation: portrait) {
-  #modePanel { width: 88vw; }
+  #modePanel { width: 88cqw; }
   .modeChoice {
     --mode-image-width: 34%;
     height: min(21.6vh, 150px);
@@ -1049,6 +1051,8 @@ body[data-selection-host="event"].event-playback #app {
   width: var(--media-frame-width);
   height: var(--app-height);
   margin: 0 0 0 var(--media-frame-gutter);
+  /* 再生画面内の cqw も画像・動画の表示幅に固定する。 */
+  container-type: inline-size;
   overflow: hidden;
   isolation: isolate;
 }
@@ -1351,7 +1355,7 @@ body.event-rank-cutover #eventLevelStatus.eventLevelStatus {
   background: transparent;
   isolation: isolate;
   color: #fff;
-  font-size: min(6vw, 3.38823529dvh);
+  font-size: min(6cqw, 3.38823529dvh);
   font-style: normal;
   font-weight: 900;
   line-height: 1.2;
@@ -1659,7 +1663,7 @@ body.event-rank-cutover #eventLevelStatus.eventLevelStatus {
 }
 
 .previewGlassShards i {
-  --tx: 0vw;
+  --tx: 0cqw;
   --ty: -30vh;
   --rot: 45deg;
   --scale: 1;
@@ -1677,26 +1681,26 @@ body.event-rank-cutover #eventLevelStatus.eventLevelStatus {
   will-change: transform, opacity;
 }
 
-.previewGlassShards i:nth-child(1)  { --tx: -24vw; --ty: -8vh; --rot: -74deg; --scale: .8; --delay: 0s; }
-.previewGlassShards i:nth-child(2)  { --tx: -18vw; --ty: -20vh; --rot: -38deg; --scale: .72; --delay: .02s; }
-.previewGlassShards i:nth-child(3)  { --tx: -8vw; --ty: -29vh; --rot: 28deg; --scale: .66; --delay: .045s; }
-.previewGlassShards i:nth-child(4)  { --tx: 3vw; --ty: -31vh; --rot: 58deg; --scale: .76; --delay: .01s; }
-.previewGlassShards i:nth-child(5)  { --tx: 13vw; --ty: -27vh; --rot: 92deg; --scale: .82; --delay: .05s; }
-.previewGlassShards i:nth-child(6)  { --tx: 23vw; --ty: -17vh; --rot: 126deg; --scale: .7; --delay: .03s; }
-.previewGlassShards i:nth-child(7)  { --tx: -27vw; --ty: -15vh; --rot: -112deg; --scale: .68; --delay: .06s; }
-.previewGlassShards i:nth-child(8)  { --tx: 27vw; --ty: -7vh; --rot: 146deg; --scale: .74; --delay: .04s; }
-.previewGlassShards i:nth-child(9)  { --tx: -45vw; --ty: -10vh; --rot: -152deg; --scale: 1.12; --delay: .01s; }
-.previewGlassShards i:nth-child(10) { --tx: -39vw; --ty: -32vh; --rot: -96deg; --scale: .94; --delay: .045s; }
-.previewGlassShards i:nth-child(11) { --tx: -31vw; --ty: -49vh; --rot: -34deg; --scale: 1.18; --delay: .02s; }
-.previewGlassShards i:nth-child(12) { --tx: -18vw; --ty: -62vh; --rot: 24deg; --scale: .86; --delay: .065s; }
-.previewGlassShards i:nth-child(13) { --tx: -5vw; --ty: -70vh; --rot: 78deg; --scale: 1.08; --delay: .035s; }
-.previewGlassShards i:nth-child(14) { --tx: 9vw; --ty: -69vh; --rot: 136deg; --scale: .98; --delay: 0s; }
-.previewGlassShards i:nth-child(15) { --tx: 23vw; --ty: -61vh; --rot: 188deg; --scale: 1.2; --delay: .055s; }
-.previewGlassShards i:nth-child(16) { --tx: 34vw; --ty: -49vh; --rot: 238deg; --scale: .88; --delay: .025s; }
-.previewGlassShards i:nth-child(17) { --tx: 43vw; --ty: -31vh; --rot: 286deg; --scale: 1.14; --delay: .07s; }
-.previewGlassShards i:nth-child(18) { --tx: 46vw; --ty: -8vh; --rot: 334deg; --scale: .92; --delay: .04s; }
-.previewGlassShards i:nth-child(19) { --tx: -36vw; --ty: -43vh; --rot: -210deg; --scale: .82; --delay: .075s; }
-.previewGlassShards i:nth-child(20) { --tx: 38vw; --ty: -40vh; --rot: 214deg; --scale: 1.04; --delay: .015s; }
+.previewGlassShards i:nth-child(1)  { --tx: -24cqw; --ty: -8vh; --rot: -74deg; --scale: .8; --delay: 0s; }
+.previewGlassShards i:nth-child(2)  { --tx: -18cqw; --ty: -20vh; --rot: -38deg; --scale: .72; --delay: .02s; }
+.previewGlassShards i:nth-child(3)  { --tx: -8cqw; --ty: -29vh; --rot: 28deg; --scale: .66; --delay: .045s; }
+.previewGlassShards i:nth-child(4)  { --tx: 3cqw; --ty: -31vh; --rot: 58deg; --scale: .76; --delay: .01s; }
+.previewGlassShards i:nth-child(5)  { --tx: 13cqw; --ty: -27vh; --rot: 92deg; --scale: .82; --delay: .05s; }
+.previewGlassShards i:nth-child(6)  { --tx: 23cqw; --ty: -17vh; --rot: 126deg; --scale: .7; --delay: .03s; }
+.previewGlassShards i:nth-child(7)  { --tx: -27cqw; --ty: -15vh; --rot: -112deg; --scale: .68; --delay: .06s; }
+.previewGlassShards i:nth-child(8)  { --tx: 27cqw; --ty: -7vh; --rot: 146deg; --scale: .74; --delay: .04s; }
+.previewGlassShards i:nth-child(9)  { --tx: -45cqw; --ty: -10vh; --rot: -152deg; --scale: 1.12; --delay: .01s; }
+.previewGlassShards i:nth-child(10) { --tx: -39cqw; --ty: -32vh; --rot: -96deg; --scale: .94; --delay: .045s; }
+.previewGlassShards i:nth-child(11) { --tx: -31cqw; --ty: -49vh; --rot: -34deg; --scale: 1.18; --delay: .02s; }
+.previewGlassShards i:nth-child(12) { --tx: -18cqw; --ty: -62vh; --rot: 24deg; --scale: .86; --delay: .065s; }
+.previewGlassShards i:nth-child(13) { --tx: -5cqw; --ty: -70vh; --rot: 78deg; --scale: 1.08; --delay: .035s; }
+.previewGlassShards i:nth-child(14) { --tx: 9cqw; --ty: -69vh; --rot: 136deg; --scale: .98; --delay: 0s; }
+.previewGlassShards i:nth-child(15) { --tx: 23cqw; --ty: -61vh; --rot: 188deg; --scale: 1.2; --delay: .055s; }
+.previewGlassShards i:nth-child(16) { --tx: 34cqw; --ty: -49vh; --rot: 238deg; --scale: .88; --delay: .025s; }
+.previewGlassShards i:nth-child(17) { --tx: 43cqw; --ty: -31vh; --rot: 286deg; --scale: 1.14; --delay: .07s; }
+.previewGlassShards i:nth-child(18) { --tx: 46cqw; --ty: -8vh; --rot: 334deg; --scale: .92; --delay: .04s; }
+.previewGlassShards i:nth-child(19) { --tx: -36cqw; --ty: -43vh; --rot: -210deg; --scale: .82; --delay: .075s; }
+.previewGlassShards i:nth-child(20) { --tx: 38cqw; --ty: -40vh; --rot: 214deg; --scale: 1.04; --delay: .015s; }
 
 .previewGlassShards i:nth-child(-n+8) {
   width: 12vmin;
@@ -2133,7 +2137,7 @@ body.preview-starting.preview-black-transition #previewStartFlash::after {
   align-items: center;
   justify-content: flex-end;
   gap: clamp(14px, 2.2vh, 22px);
-  padding: 0 4vw max(12vh, 34px);
+  padding: 0 4cqw max(12vh, 34px);
   box-sizing: border-box;
   background: transparent;
   backdrop-filter: none;
@@ -2213,10 +2217,10 @@ body.preview-starting.preview-black-transition #previewStartFlash::after {
 }
 
 #modePanel {
-  width: min(78vw, calc(100% - 32px), 780px);
+  width: min(78cqw, calc(100% - 32px), 780px);
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: clamp(12px, 2.2vw, 24px);
+  gap: clamp(12px, 2.2cqw, 24px);
 }
 
 .modeChoice {
@@ -2226,7 +2230,7 @@ body.preview-starting.preview-black-transition #previewStartFlash::after {
   width: 100%;
   aspect-ratio: 1 / 1;
   height: auto;
-  padding: clamp(10px, 1.4vw, 16px);
+  padding: clamp(10px, 1.4cqw, 16px);
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -2243,7 +2247,7 @@ body.preview-starting.preview-black-transition #previewStartFlash::after {
 .modeChoice::after {
   right: 50%;
   top: 61%;
-  font-size: clamp(28px, 5vw, 55px);
+  font-size: clamp(28px, 5cqw, 55px);
   letter-spacing: .025em;
   transform: translate(50%, -50%);
   -webkit-text-stroke-width: 1.5px;
@@ -2274,7 +2278,7 @@ body.preview-starting.preview-black-transition #previewStartFlash::after {
   width: 100%;
   padding: 0;
   justify-content: flex-end;
-  font-size: clamp(21px, 3.6vw, 37px);
+  font-size: clamp(21px, 3.6cqw, 37px);
   line-height: 1;
 }
 
@@ -2286,7 +2290,7 @@ body.preview-starting.preview-black-transition #previewStartFlash::after {
   margin-top: clamp(7px, 1.2vh, 12px);
   color: #555463;
   font-family: var(--app-font-family);
-  font-size: clamp(10px, 1.6vw, 16px);
+  font-size: clamp(10px, 1.6cqw, 16px);
   font-weight: 800;
   letter-spacing: .04em;
   opacity: .52;
@@ -2490,7 +2494,7 @@ body.preview-starting.preview-black-transition #previewStartFlash::after {
 }
 
 @media (orientation: portrait) {
-  #modePanel { width: min(92vw, calc(100% - 32px), 780px); }
+  #modePanel { width: min(92cqw, calc(100% - 32px), 780px); }
   .modeChoice { height: auto; }
 }
 
@@ -2794,20 +2798,20 @@ body.preview-starting.preview-black-transition #previewStartFlash::after {
   }
 
   .modeChoiceText {
-    font-size: clamp(17px, 4.8vw, 21px);
+    font-size: clamp(17px, 4.8cqw, 21px);
   }
 
   .modeChoiceEnglish {
-    font-size: clamp(9px, 2.6vw, 11px);
+    font-size: clamp(9px, 2.6cqw, 11px);
   }
 
   #selectionTitleText {
     width: 78%;
-    font-size: clamp(17px, 4.7vw, 20px);
+    font-size: clamp(17px, 4.7cqw, 20px);
   }
 
   #previewEventName {
-    font-size: min(5.2vw, 20px);
+    font-size: min(5.2cqw, 20px);
   }
 
   body[data-selection-host="event"].event-playback #msgArea {
@@ -3023,4 +3027,37 @@ body.preview-starting.preview-black-transition #previewStartFlash::after {
 #viewport.returning-from-preview.decision-return-visible[data-screen="event"] #decisionArea {
   opacity: 1 !important;
   pointer-events: auto !important;
+}
+
+/* ⑤ランク画面も端末全幅ではなく、中央の1152:2040表示領域を横幅基準にする。 */
+html body #rankResultOverlay {
+  container-type: inline-size;
+}
+
+html body #rankResultOverlay .rankResultUpLabel {
+  font-size: clamp(30px, 8.8cqw, 48px);
+}
+
+html body #rankResultOverlay .rankResultUpLabel::before {
+  width: min(92cqw, 500px);
+}
+
+html body #rankResultOverlay .rankResultRanks {
+  gap: clamp(12px, 4.5cqw, 26px);
+}
+
+html body #rankResultOverlay .rankResultBadge {
+  width: clamp(92px, 25cqw, 126px);
+}
+
+html body #rankResultOverlay .rankResultBadgeLabel {
+  font-size: clamp(14px, 4cqw, 20px);
+}
+
+html body #rankResultOverlay .rankResultBadge strong {
+  font-size: clamp(37px, 10.5cqw, 56px);
+}
+
+html body #rankResultOverlay .rankResultGauge {
+  height: clamp(34px, 8.4cqw, 46px);
 }

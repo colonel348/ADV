@@ -40,8 +40,8 @@ function syncAppViewportHeight() {
     Math.max(0, (frameWidth - 400) / 80)
   );
   // Duo A/Cでメッセージ文字を変えず、Duo C側のサイズへ統一する。
-  const modeMessageFontSize = 16;
-  const eventMessageFontSize = 15;
+  const modeMessageFontSize = "clamp(12px, 3.333333cqw, 16px)";
+  const eventMessageFontSize = "clamp(11.25px, 3.125cqw, 15px)";
   const signature = `${resolvedHeight}:${viewportDeviceWidth}:${frameDeviceWidth}:${dpr}`;
   if (signature === lastAppViewportSignature) return;
   lastAppViewportSignature = signature;
@@ -52,11 +52,11 @@ function syncAppViewportHeight() {
   document.documentElement.style.setProperty("--media-frame-gutter", `${frameGutter}px`);
   document.documentElement.style.setProperty(
     "--mode-message-font-size",
-    `${modeMessageFontSize.toFixed(2)}px`
+    modeMessageFontSize
   );
   document.documentElement.style.setProperty(
     "--event-message-font-size",
-    `${eventMessageFontSize.toFixed(2)}px`
+    eventMessageFontSize
   );
   document.documentElement.dataset.frameLayout =
     messageWidthProgress >= 0.5 ? "expanded" : "compact";
@@ -929,9 +929,11 @@ function setModeHomeMessageWidth(panel, message) {
   );
   const panelHorizontalPadding = 28;
   const availableTextWidth = Math.max(0, availablePanelWidth - panelHorizontalPadding);
+  const frameWidth = document.getElementById("viewport")?.clientWidth || availablePanelWidth;
+  const responsiveBaseFontSize = Math.max(12, Math.min(16, frameWidth / 30));
   const fittedFontSize = Math.max(
     12,
-    Math.min(16, availableTextWidth / widthWithSpacing)
+    Math.min(responsiveBaseFontSize, availableTextWidth / widthWithSpacing)
   );
 
   panel.style.setProperty(
