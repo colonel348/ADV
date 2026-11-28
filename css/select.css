@@ -7,7 +7,8 @@
   --media-frame-width: min(100vw, var(--app-frame-width));
   --media-frame-gutter: calc((100vw - var(--media-frame-width)) / 2);
   --mode-message-font-size: clamp(12px, 3.333333cqw, 16px);
-  --event-message-font-size: clamp(11.25px, 3.125cqw, 15px);
+  --event-message-font-size: clamp(12.75px, 3.541667cqw, 17px);
+  --event-character-font-size: clamp(15px, 4.166667cqw, 20px);
 }
 
 html:root,
@@ -1078,6 +1079,10 @@ body[data-selection-host="event"].event-playback #msgArea {
 
 body[data-selection-host="event"].event-playback #msgText {
   font-size: var(--event-message-font-size);
+}
+
+body[data-selection-host="event"].event-playback #chrName {
+  font-size: var(--event-character-font-size);
 }
 
 body[data-selection-host="event"].event-playback > #titleArea {
@@ -2815,8 +2820,7 @@ body.preview-starting.preview-black-transition #previewStartFlash::after {
   }
 
   body[data-selection-host="event"].event-playback #msgArea {
-    padding-right: 12px;
-    padding-left: 12px;
+    padding: 24px 36px;
   }
 
   body[data-selection-host="event"].event-playback #msgText {
@@ -2892,10 +2896,7 @@ body.preview-starting.preview-black-transition #previewStartFlash::after {
 
   body[data-selection-host="event"].event-playback #msgArea {
     height: min(180px, 25.4dvh);
-    padding-top: min(24px, 3.4dvh);
-    padding-right: min(12px, 1.7dvh);
-    padding-bottom: min(24px, 3.4dvh);
-    padding-left: min(12px, 1.7dvh);
+    padding: 24px 36px;
   }
 
   body[data-selection-host="event"].event-playback #msgText {
@@ -2906,8 +2907,8 @@ body.preview-starting.preview-black-transition #previewStartFlash::after {
   }
 
   body[data-selection-host="event"].event-playback #chrName {
-    margin-bottom: min(8px, 1.13dvh);
-    font-size: min(18px, 2.54dvh);
+    margin-bottom: 0;
+    font-size: var(--event-character-font-size);
   }
 
   body[data-selection-host="event"].event-playback .msgArea-hs #msgText {

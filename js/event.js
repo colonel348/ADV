@@ -1274,6 +1274,7 @@ function getAStageInfo() {
 }
 
 function fadeOutCurrentMessage() {
+  document.getElementById("msgArea").style.opacity = 0;
   document.getElementById("chrName").classList.add("msg-fade");
   document.getElementById("msgBody").classList.add("msg-fade");
   document.getElementById("nextIcon").classList.remove("show");
@@ -3320,12 +3321,16 @@ function fadeOutVideo(callback, hideMessage = true) {
 
   const nextIcon =
     document.getElementById("nextIcon");
+
+  const msgArea =
+    document.getElementById("msgArea");
   // --------------------
   // メッセージfade-out
   // --------------------
 
   if (hideMessage) {
 
+    msgArea.style.opacity = 0;
     chrEl.classList.add("msg-fade");
     msgBody.classList.add("msg-fade");
 

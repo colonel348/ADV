@@ -41,7 +41,7 @@ function syncAppViewportHeight() {
   );
   // Duo A/Cでメッセージ文字を変えず、Duo C側のサイズへ統一する。
   const modeMessageFontSize = "clamp(12px, 3.333333cqw, 16px)";
-  const eventMessageFontSize = "clamp(11.25px, 3.125cqw, 15px)";
+  const eventMessageFontSize = "clamp(12.75px, 3.541667cqw, 17px)";
   const signature = `${resolvedHeight}:${viewportDeviceWidth}:${frameDeviceWidth}:${dpr}`;
   if (signature === lastAppViewportSignature) return;
   lastAppViewportSignature = signature;

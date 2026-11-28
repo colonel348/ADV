@@ -635,8 +635,8 @@ body.event-rank-result .eventLevelStatus {
 }
 
 #msgText {
-  font-size: 15px;
-  line-height: 1.8;
+  font-size: 17px;
+  line-height: 1.6;
   min-height: 100px;
   margin-left: 6px;
   padding-top: 6px;
@@ -670,17 +670,19 @@ body.event-rank-result .eventLevelStatus {
 #msgBody {
 
   color: white;
+  paint-order: stroke fill;
+  text-shadow: none;
 
-  text-shadow:
-    -1px -1px 0 #333,
-     1px -1px 0 #333,
-    -1px  1px 0 #333,
-     1px  1px 0 #333,
-     0px  1px 0 #333,
-     1px  0px 0 #333,
-    -1px  0px 0 #333,
-     0px -1px 0 #333;
+}
 
+#msgBody {
+  -webkit-text-stroke: 3px rgb(90, 90, 110);
+  text-stroke: 3px rgb(90, 90, 110);
+}
+
+#chrName {
+  -webkit-text-stroke: 4px rgb(90, 90, 110);
+  text-stroke: 4px rgb(90, 90, 110);
 }
 
 /* =========================
@@ -1096,15 +1098,15 @@ body.event-rank-result .eventLevelStatus {
 
   height: 180px;
 
-  padding: 24px 20px;
+  padding: 24px 36px;
 
   box-sizing: border-box;
 
   background:
     linear-gradient(
       to top,
-      rgba(0,0,0,0.75),
-      rgba(0,0,0,0.3),
+      rgba(30,30,50,0.5),
+      rgba(30,30,50,0.5),
       transparent
     );
 
@@ -1166,9 +1168,9 @@ body.event-rank-result .eventLevelStatus {
 
   z-index: 1;
 
-  font-size: 18px;
+  font-size: 20px;
   
-  margin: 0 auto 8px;
+  margin: 0 auto 0px;
 
 }
 
