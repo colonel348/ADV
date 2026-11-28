@@ -887,12 +887,37 @@ function nextStep() {
   const currentItem =
     currentData[currentIndex];
 
+  const nextItem = currentData[currentIndex + 1];
+  const nextLoopMovItemIndex =
+    nextItem?.msgId === "L"
+      ? getCurrentMovItemIndex(currentIndex + 1)
+      : -1;
+  const nextLoopMovId =
+    nextLoopMovItemIndex >= 0
+      ? currentData[nextLoopMovItemIndex]?.movId
+      : "";
+  const isConfiguredFirstLoopFade =
+    nextItem?.msgId === "L" &&
+    shouldUseFirstLoopWhiteFade(nextLoopMovId);
+
+  // N→Aと通常のN→Lでは、次の動画とメッセージを実際に表示できるまで
+  // 現在のキャラ名・Nメッセージを残す。初回Lの既存演出は変更しない。
+  const keepMessageUntilNextVideo =
+    currentItem?.msgId === "N" &&
+    (
+      nextItem?.msgId === "A" ||
+      (nextItem?.msgId === "L" && !isConfiguredFirstLoopFade)
+    );
+
   const isFinalLoopClick =
     currentItem?.msgId === "L" &&
     currentVideo !== videoA &&
     currentIndex === currentData.length - 1;
 
-  if (!isAutoMode || !currentItem.movId) {
+  if (
+    (!isAutoMode || !currentItem.movId) &&
+    !keepMessageUntilNextVideo
+  ) {
 
     fadeOutCurrentMessage();
   
@@ -984,6 +1009,35 @@ function nextStep() {
 
       pendingLoop = false;
 
+      const isNormalNToLoop =
+        currentData[currentIndex - 1]?.msgId === "N";
+
+      if (!useWhiteFade && isNormalNToLoop) {
+
+        const loopVideo = activeLoopVideo;
+
+        runAfterLoopPlaybackConfirmed(loopVideo, () => {
+
+          if (moviePattern === "L" && isFirstMovIdBlock) {
+            hideFirstLoopBlackFade();
+          } else {
+            setFade(false);
+          }
+
+          setTimeout(() => {
+
+            if (loopVideo !== activeLoopVideo) return;
+
+            currentVideo = loopVideo;
+            showCurrent();
+
+          }, FIRST_A_MSG_DELAY_TIME);
+
+        });
+
+        return;
+      }
+
       setTimeout(() => {
 
         if (!useWhiteFade && moviePattern === "L" && isFirstMovIdBlock) {
@@ -1005,6 +1059,31 @@ function nextStep() {
       startLoopDoubleBuffer(currentSrcL);
 
       pendingLoop = false;
+
+      const isNormalNToLoop =
+        currentData[currentIndex - 1]?.msgId === "N";
+
+      if (isNormalNToLoop) {
+
+        const loopVideo = activeLoopVideo;
+
+        runAfterLoopPlaybackConfirmed(loopVideo, () => {
+
+          setFade(false);
+
+          setTimeout(() => {
+
+            if (loopVideo !== activeLoopVideo) return;
+
+            currentVideo = loopVideo;
+            showCurrent();
+
+          }, FIRST_A_MSG_DELAY_TIME);
+
+        });
+
+        return;
+      }
 
       setTimeout(() => {
 
@@ -2192,6 +2271,29 @@ function playMovie(item, aMsgIndex = null) {
       const useWhiteFade =
         startInitialLoopVideo(srcL, movId);
 
+      if (!useWhiteFade && waitMovie) {
+
+        const loopVideo = activeLoopVideo;
+
+        runAfterLoopPlaybackConfirmed(loopVideo, () => {
+
+          hideFirstLoopBlackFade();
+
+          setTimeout(() => {
+
+            if (loopVideo !== activeLoopVideo) return;
+
+            isBusy = false;
+            waitMovie = false;
+            showCurrent();
+
+          }, FIRST_A_MSG_DELAY_TIME);
+
+        });
+
+        return;
+      }
+
       setTimeout(() => {
 
         if (!useWhiteFade) {
@@ -2216,6 +2318,29 @@ function playMovie(item, aMsgIndex = null) {
       startLoopDoubleBuffer(srcL);
 
       currentVideo = activeLoopVideo;
+
+      if (waitMovie) {
+
+        const loopVideo = activeLoopVideo;
+
+        runAfterLoopPlaybackConfirmed(loopVideo, () => {
+
+          setFade(false);
+
+          setTimeout(() => {
+
+            if (loopVideo !== activeLoopVideo) return;
+
+            isBusy = false;
+            waitMovie = false;
+            showCurrent();
+
+          }, FIRST_A_MSG_DELAY_TIME);
+
+        });
+
+        return;
+      }
 
       setTimeout(() => {
 
@@ -2288,6 +2413,71 @@ function startFirstLoopDoubleBuffer(srcL) {
 /*************************************************
  * L動画ダブルバッファループ
  *************************************************/
+function runAfterLoopPlaybackConfirmed(video, callback) {
+
+  const playbackSequence = loopPlaybackSequence;
+  let confirmed = false;
+
+  const finish = () => {
+
+    if (
+      confirmed ||
+      playbackSequence !== loopPlaybackSequence ||
+      video !== activeLoopVideo
+    ) {
+      return;
+    }
+
+    confirmed = true;
+    callback();
+
+  };
+
+  const confirmRenderedFrame = () => {
+
+    if (typeof video.requestVideoFrameCallback === "function") {
+      video.requestVideoFrameCallback(finish);
+      return;
+    }
+
+    const waitForCurrentTime = () => {
+
+      if (
+        playbackSequence !== loopPlaybackSequence ||
+        video !== activeLoopVideo
+      ) {
+        return;
+      }
+
+      if (
+        !video.paused &&
+        video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
+        video.currentTime > 0.03
+      ) {
+        finish();
+        return;
+      }
+
+      requestAnimationFrame(waitForCurrentTime);
+
+    };
+
+    waitForCurrentTime();
+
+  };
+
+  if (
+    !video.paused &&
+    video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
+  ) {
+    confirmRenderedFrame();
+    return;
+  }
+
+  video.addEventListener("playing", confirmRenderedFrame, { once: true });
+
+}
+
 function startLoopDoubleBuffer(srcL, firstEffect = false) {
 
   loopWatchActive = false;
