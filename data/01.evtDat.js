@@ -20,7 +20,7 @@
 
   { evtId: "SA-S2", evtNm: "全裸で歌い切る度胸があるか試す", fadeEvt: "2", plcNm: "COLライブハウス"},
 
-  { evtId: "SA-S4", evtNm: "こはねと真剣勝負", fadeEvt: "1", plcNm: "ビビッドストリート"},
+  { evtId: "SA-S4", evtNm: "弱さを捨てこはねと勝負させる", fadeEvt: "1", plcNm: "ビビッドストリート"},
 
   { evtId: "SA-R2", evtNm: "一緒に長風呂してリラックスする", fadeEvt: "1", plcNm: "バスルーム"},
 
