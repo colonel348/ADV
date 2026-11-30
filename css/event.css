@@ -1106,8 +1106,8 @@ body.event-rank-result .eventLevelStatus {
   background:
     linear-gradient(
       to top,
-      rgba(30,30,50,0.5),
-      rgba(30,30,50,0.5),
+      rgba(0,0,0,0.5),
+      rgba(0,0,0,0.5),
       transparent
     );
 
@@ -1129,6 +1129,79 @@ body.event-rank-result .eventLevelStatus {
 
   opacity: 0;
 
+}
+
+#loopMessageWindow {
+  appearance: none;
+  -webkit-appearance: none;
+  position: absolute;
+  z-index: 14;
+  left: 50%;
+  top: 55%;
+  width: 70%;
+  min-height: 52px;
+  padding: clamp(11px, 3cqw, 17px) clamp(16px, 4cqw, 24px);
+  border: 0;
+  border-radius: 8px;
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #42415d;
+  background: rgba(210, 210, 220, .9);
+  box-shadow: 0 5px 16px rgba(20, 20, 40, .28);
+  font-family: var(--app-font-family);
+  font-size: 16px;
+  font-weight: 900;
+  line-height: 1.15;
+  text-align: center;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, calc(-50% + 12px));
+  transition: opacity .28s ease, transform .28s ease;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+#loopMessageWindow.show {
+  opacity: 1;
+  pointer-events: auto;
+  transform: translate(-50%, -50%);
+}
+
+#loopMessageWindow.show.is-pressed {
+  animation: loopMessageWindowPress .18s ease-out both;
+}
+
+#loopMessageWindow.is-exiting {
+  transform: translate(-50%, -50%);
+}
+
+@keyframes loopMessageWindowPress {
+  0% {
+    transform: translate(-50%, -50%) scale(1);
+    box-shadow: 0 5px 16px rgba(20, 20, 40, .28);
+  }
+
+  45% {
+    transform: translate(-50%, -50%) scale(.97);
+    background: rgba(225, 225, 232, .96);
+    box-shadow: 0 2px 8px rgba(20, 20, 40, .2), 0 0 16px rgba(215, 215, 235, .75);
+  }
+
+  100% {
+    transform: translate(-50%, -50%) scale(1);
+    background: rgba(218, 218, 226, .93);
+    box-shadow: 0 6px 20px rgba(20, 20, 40, .3), 0 0 10px rgba(225, 225, 245, .55);
+  }
+}
+
+#loopMessageWindowText {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* --------------------

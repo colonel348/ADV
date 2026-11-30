@@ -40,6 +40,16 @@ let waitItem = null;
 
 let currentSrcL = "";
 
+let currentLoopSourceSet = null;
+let loopTransitionCount = 0;
+let loopMessageWindowActive = false;
+let loopMessageWindowVisible = false;
+let loopMessageWindowShownOnce = false;
+let loopMessageWindowIndex = -1;
+let ignoreNextLoopClick = false;
+
+const loopSourceSetCache = new Map();
+
 let isAutoMode = false;
 let isNextReady = false;
 
@@ -100,6 +110,9 @@ const FIRST_LOOP_FADE_SWITCH_BEFORE = 0.60;
 const LOOP_PREPARE_BEFORE = 0.5;
 const LOOP_SWITCH_BEFORE = 0.25;
 const LOOP_FADE_TIME = 250;
+const LOOP_MESSAGE_INTRO_REMAINING_TIME = 9;
+const LOOP_MESSAGE_PRESS_DELAY = 500;
+const LOOP_SOURCE_PROBE_TIMEOUT = 5000;
 // fade時間
 const BLACK_FADE_TIME = 750;
 // A動画終了後、Nメッセージを表示するまでの待機時間
@@ -213,6 +226,90 @@ function getMovieSrc(msgIndex, ptn) {
   );
 }
 
+function getLoopVariantSrc(srcL, suffix) {
+  return String(srcL || "").replace(
+    /-L(\.mp4)([?#].*)?$/i,
+    `-L${suffix}$1$2`
+  );
+}
+
+function probeVideoSource(src) {
+  return new Promise(resolve => {
+    const probe = document.createElement("video");
+    let settled = false;
+
+    const finish = available => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timeoutId);
+      probe.removeAttribute("src");
+      probe.load();
+      resolve(available);
+    };
+
+    const timeoutId = setTimeout(
+      () => finish(false),
+      LOOP_SOURCE_PROBE_TIMEOUT
+    );
+
+    probe.preload = "metadata";
+    probe.muted = true;
+    probe.playsInline = true;
+    probe.addEventListener("loadedmetadata", () => finish(true), { once: true });
+    probe.addEventListener("error", () => finish(false), { once: true });
+    probe.src = src;
+    probe.load();
+  });
+}
+
+function resolveLoopSourceSet(srcL) {
+  if (loopSourceSetCache.has(srcL)) {
+    return loopSourceSetCache.get(srcL);
+  }
+
+  const introSrc = getLoopVariantSrc(srcL, "1");
+  const loopSrc = getLoopVariantSrc(srcL, "2");
+
+  const sourceSetPromise = Promise.all([
+    probeVideoSource(introSrc),
+    probeVideoSource(loopSrc)
+  ]).then(([hasIntro, hasLoop]) => {
+    if (hasIntro && hasLoop) {
+      return {
+        baseSrc: srcL,
+        introSrc,
+        loopSrc,
+        hasIntro: true
+      };
+    }
+
+    return {
+      baseSrc: srcL,
+      introSrc: srcL,
+      loopSrc: srcL,
+      hasIntro: false
+    };
+  });
+
+  loopSourceSetCache.set(srcL, sourceSetPromise);
+  return sourceSetPromise;
+}
+
+function setLoopVideoSource(video, src, role = "loop") {
+  if (!video) return;
+
+  if (video.dataset.loopSrc !== src) {
+    video.pause();
+    delete video.dataset.loopWarmed;
+    video.dataset.loopSrc = src;
+    video.src = src;
+    video.preload = "auto";
+    video.load();
+  }
+
+  video.dataset.loopRole = role;
+}
+
 /*************************************************
  * 初期化
  *************************************************/
@@ -222,6 +319,27 @@ function getMovieSrc(msgIndex, ptn) {
  *************************************************/
 function prepareLoopVideos(srcL) {
   const video = activeLoopVideo;
+  const preloadSequence = loopPlaybackSequence;
+
+  video.dataset.loopBaseSrc = srcL;
+  resolveLoopSourceSet(srcL).then(sourceSet => {
+    if (
+      preloadSequence !== loopPlaybackSequence ||
+      video.dataset.loopBaseSrc !== srcL ||
+      loopWatchActive ||
+      video.classList.contains("show")
+    ) {
+      return;
+    }
+
+    setLoopVideoSource(
+      video,
+      sourceSet.introSrc,
+      sourceSet.hasIntro ? "intro" : "loop"
+    );
+    setLoopVideoSource(standbyLoopVideo, sourceSet.loopSrc, "loop");
+    warmupLoopVideo(video);
+  });
 
   if (video.dataset.loopSrc === srcL) return;
 
@@ -239,14 +357,7 @@ function prepareLoopVideos(srcL) {
 function prepareStandbyLoopVideo(srcL) {
   const video = standbyLoopVideo;
 
-  if (video.dataset.loopSrc === srcL) return;
-
-  video.pause();
-  delete video.dataset.loopWarmed;
-  video.dataset.loopSrc = srcL;
-  video.src = srcL;
-  video.preload = "auto";
-  video.load();
+  setLoopVideoSource(video, srcL, "loop");
 }
 
 /*************************************************
@@ -412,6 +523,82 @@ function warmupLoopVideo(video) {
   }
 }
 
+function isLoopMessageContext() {
+  const item = currentData?.[currentIndex];
+  return (
+    loopMessageWindowActive &&
+    item?.msgId === "L" &&
+    currentVideo !== videoA
+  );
+}
+
+function getLoopMessageWindowText(index) {
+  const messageItem = currentData?.[index + 1];
+  return messageItem?.msgId === "M"
+    ? String(messageItem.msgTxt || "-")
+    : "-";
+}
+
+function activateLoopMessageWindow() {
+  const windowElement = document.getElementById("loopMessageWindow");
+  const textElement = document.getElementById("loopMessageWindowText");
+  if (!windowElement || !textElement) return;
+
+  if (loopMessageWindowActive && loopMessageWindowIndex === currentIndex) return;
+
+  textElement.textContent = getLoopMessageWindowText(currentIndex);
+  windowElement.classList.remove("show");
+  windowElement.setAttribute("aria-hidden", "true");
+  loopMessageWindowActive = true;
+  loopMessageWindowVisible = false;
+  loopMessageWindowShownOnce = false;
+  loopMessageWindowIndex = currentIndex;
+}
+
+function showLoopMessageWindow() {
+  if (!isLoopMessageContext() || loopMessageWindowVisible) return;
+
+  const windowElement = document.getElementById("loopMessageWindow");
+  const msgArea = document.getElementById("msgArea");
+  if (!windowElement || !msgArea) return;
+
+  loopMessageWindowVisible = true;
+  loopMessageWindowShownOnce = true;
+  msgArea.style.opacity = 0;
+  msgArea.classList.add("msg-hidden");
+  windowElement.classList.remove("is-exiting");
+  windowElement.setAttribute("aria-hidden", "false");
+  windowElement.classList.add("show");
+}
+
+function hideLoopMessageWindow() {
+  const windowElement = document.getElementById("loopMessageWindow");
+  if (!windowElement) return;
+
+  loopMessageWindowVisible = false;
+  if (windowElement.classList.contains("is-pressed")) {
+    windowElement.classList.add("is-exiting");
+    setTimeout(() => windowElement.classList.remove("is-exiting"), 300);
+  }
+  windowElement.classList.remove("show", "is-pressed");
+  windowElement.setAttribute("aria-hidden", "true");
+}
+
+function deactivateLoopMessageWindow() {
+  hideLoopMessageWindow();
+  loopMessageWindowActive = false;
+  loopMessageWindowShownOnce = false;
+  loopMessageWindowIndex = -1;
+}
+
+function getNextProgressIndex(index) {
+  let nextIndex = index + 1;
+  while (currentData?.[nextIndex]?.msgId === "M") {
+    nextIndex++;
+  }
+  return nextIndex;
+}
+
 let eventPlaybackStarted = false;
 let embeddedPlaybackParams = null;
 let committedLvKbnBeforePlayback = "";
@@ -450,6 +637,10 @@ function resetEventPlaybackForSelection() {
   currentIndex = 0;
   currentVideo = null;
   currentSrcL = "";
+  currentLoopSourceSet = null;
+  loopTransitionCount = 0;
+  ignoreNextLoopClick = false;
+  deactivateLoopMessageWindow();
   moviePattern = "";
   fullText = "";
   hasConfiguredWhiteFadePlayed = false;
@@ -513,7 +704,21 @@ function startEventPlayback() {
   // --------------------
   document.body.addEventListener(
     "click",
-    () => {
+    event => {
+
+      if (isLoopMessageContext()) {
+        if (ignoreNextLoopClick) {
+          ignoreNextLoopClick = false;
+          return;
+        }
+
+        if (loopMessageWindowVisible) {
+          hideLoopMessageWindow();
+        } else {
+          showLoopMessageWindow();
+        }
+        return;
+      }
 
       // 押下待ち以外は無効
       if (!isNextReady) {
@@ -524,6 +729,31 @@ function startEventPlayback() {
 
       nextStep();
 
+    }
+  );
+
+  document.getElementById("loopMessageWindow")?.addEventListener(
+    "click",
+    event => {
+      event.stopPropagation();
+      if (!isLoopMessageContext()) return;
+      if (ignoreNextLoopClick) {
+        ignoreNextLoopClick = false;
+        return;
+      }
+
+      const windowElement = event.currentTarget;
+      if (windowElement.classList.contains("is-pressed")) return;
+
+      if (isTyping) finishTyping();
+      isNextReady = false;
+      windowElement.classList.add("is-pressed");
+
+      setTimeout(() => {
+        if (!isLoopMessageContext()) return;
+        hideLoopMessageWindow();
+        nextStep();
+      }, LOOP_MESSAGE_PRESS_DELAY);
     }
   );
 
@@ -593,6 +823,13 @@ function startEventPlayback() {
       const dx =
         e.changedTouches[0].clientX
         - touchStartX;
+
+      if (Math.hypot(dx, dy) > 16) {
+        ignoreNextLoopClick = true;
+        setTimeout(() => {
+          ignoreNextLoopClick = false;
+        }, 400);
+      }
 
       const msgArea =
         document.getElementById(
@@ -826,6 +1063,10 @@ function nextStep() {
 
   clearATextTimer();
 
+  if (currentData?.[currentIndex]?.msgId === "L") {
+    deactivateLoopMessageWindow();
+  }
+
   // 非表示状態なら
   if (
     msgArea.classList.contains(
@@ -912,7 +1153,7 @@ function nextStep() {
   const isFinalLoopClick =
     currentItem?.msgId === "L" &&
     currentVideo !== videoA &&
-    currentIndex === currentData.length - 1;
+    getNextProgressIndex(currentIndex) >= currentData.length;
 
   if (
     (!isAutoMode || !currentItem.movId) &&
@@ -976,7 +1217,9 @@ function nextStep() {
 
   }
 
-  currentIndex++;
+  currentIndex = currentItem?.msgId === "L"
+    ? getNextProgressIndex(currentIndex)
+    : currentIndex + 1;
 
   const item =
     currentData[currentIndex];
@@ -1183,6 +1426,14 @@ function refreshNextIcon() {
 
   isNextReady = false;
 
+  if (
+    currentData?.[currentIndex]?.msgId === "L" &&
+    currentVideo !== videoA
+  ) {
+    nextIcon.innerText = "";
+    return;
+  }
+
   if (moviePattern === "A" &&
       currentVideo === videoA) {
 
@@ -1234,7 +1485,7 @@ function isWaitMessage() {
 
   // 次行
   const nextItem =
-    currentData[currentIndex + 1];
+    currentData[getNextProgressIndex(currentIndex)];
 
   // L動画ループ上の最後のLメッセージだけクリック待ちにする。
   if (
@@ -1291,6 +1542,15 @@ function startAutoNext() {
 
   const currentItem =
     currentData[currentIndex];
+
+  if (
+    currentItem?.msgId === "L" &&
+    currentVideo !== videoA
+  ) {
+    isNextReady = false;
+    document.getElementById("nextIcon")?.classList.remove("show", "auto");
+    return;
+  }
 
   // --------------------
   // Aメッセージだけ別制御
@@ -1496,6 +1756,7 @@ function moveSelect(
  *************************************************/
 function moveTitle() {
 
+  deactivateLoopMessageWindow();
   setFade(true);
   document.getElementById("msgArea").style.opacity = 0;
 
@@ -1511,6 +1772,7 @@ function moveTitle() {
  *************************************************/
 function moveSkip() {
 
+  deactivateLoopMessageWindow();
   setFade(true);
   document.getElementById("msgArea").style.opacity = 0;
 
@@ -1747,6 +2009,10 @@ function showCurrent() {
   if ("msgTxt" in item) {
 
     const msgId = item.msgId;
+
+    if (msgId === "L" && currentVideo !== videoA) {
+      activateLoopMessageWindow();
+    }
 
     // --------------------
     // Lメッセージ待機
@@ -2484,9 +2750,26 @@ function startLoopDoubleBuffer(srcL, firstEffect = false) {
   loopWatchActive = false;
   const loopSequence = ++loopPlaybackSequence;
 
+  resolveLoopSourceSet(srcL).then(sourceSet => {
+    if (loopSequence !== loopPlaybackSequence) return;
+    startResolvedLoopDoubleBuffer(sourceSet, firstEffect, loopSequence);
+  });
+
+}
+
+function startResolvedLoopDoubleBuffer(sourceSet, firstEffect, loopSequence) {
+
+  currentLoopSourceSet = sourceSet;
+  loopTransitionCount = 0;
+
   // A再生開始時に読み込んだ実表示用のL動画をそのまま使う。
   // ここでsrc設定とload()をやり直すと、iOS Safariではデコード待ちが発生する。
-  prepareLoopVideos(srcL);
+  setLoopVideoSource(
+    activeLoopVideo,
+    sourceSet.introSrc,
+    sourceSet.hasIntro ? "intro" : "loop"
+  );
+  setLoopVideoSource(standbyLoopVideo, sourceSet.loopSrc, "loop");
 
   activeLoopVideo.currentTime = 0;
   standbyLoopVideo.currentTime = 0;
@@ -2546,10 +2829,10 @@ function startLoopDoubleBuffer(srcL, firstEffect = false) {
   }, 2000);
 
   setTimeout(() => {
-    prepareStandbyLoopVideo(srcL);
+    prepareStandbyLoopVideo(sourceSet.loopSrc);
   }, 300);
 
-  watchLoopSeamless(srcL, loopSequence);
+  watchLoopSeamless(sourceSet.loopSrc, loopSequence);
 
 }
 
@@ -2584,6 +2867,16 @@ function watchLoopSeamless(srcL, loopSequence) {
     const remain =
       activeLoopVideo.duration -
       activeLoopVideo.currentTime;
+
+    if (
+      currentLoopSourceSet?.hasIntro &&
+      loopTransitionCount === 0 &&
+      activeLoopVideo.dataset.loopRole === "intro" &&
+      !loopMessageWindowShownOnce &&
+      remain <= LOOP_MESSAGE_INTRO_REMAINING_TIME
+    ) {
+      showLoopMessageWindow();
+    }
 
     // 終了直前
     if (remain <= LOOP_PREPARE_BEFORE) {
@@ -2627,6 +2920,15 @@ function switchLoopVideo(srcL, loopSequence) {
     activeLoopVideo = next;
     currentVideo = next;
     standbyLoopVideo = current;
+    loopTransitionCount++;
+
+    if (
+      !currentLoopSourceSet?.hasIntro &&
+      loopTransitionCount === 1 &&
+      !loopMessageWindowShownOnce
+    ) {
+      showLoopMessageWindow();
+    }
 
     setTimeout(() => {
       if (loopSequence !== loopPlaybackSequence) return;
@@ -2634,8 +2936,8 @@ function switchLoopVideo(srcL, loopSequence) {
       current.pause();
       current.currentTime = 0;
       current.style.display = "none";
-      delete current.dataset.loopWarmed;
-      warmupLoopVideo(current);
+      prepareStandbyLoopVideo(srcL);
+      warmupLoopVideo(standbyLoopVideo);
       next.style.transitionDuration = "";
       loopWatchActive = false;
       watchLoopSeamless(srcL, loopSequence);
