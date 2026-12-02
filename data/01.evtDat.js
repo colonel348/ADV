@@ -12,7 +12,7 @@
 
   { evtId: "AK-S4", evtNm: "大河の元へ向かい覚悟を見せる", fadeEvt: "1", plcNm: "空港"},
 
-  { evtId: "AK-C2", evtNm: "ヌードデッサンのモデルに命じる", fadeEvt: "2", plcNm: ""},
+  { evtId: "AK-C2", evtNm: "ヌードデッサンのモデルに命じる", fadeEvt: "2", plcNm: "神山高校 - 美術室"},
 
   { evtId: "AK-C3", evtNm: "男達の欲望と熱を受け止めさせる", fadeEvt: "1", plcNm: "ライブハウス"},
 
@@ -20,7 +20,7 @@
 
   { evtId: "SA-S2", evtNm: "全裸で歌い切る度胸があるか試す", fadeEvt: "2", plcNm: "COLライブハウス"},
 
-  { evtId: "SA-S4", evtNm: "弱さを捨てこはねと勝負させる", fadeEvt: "1", plcNm: "ビビッドストリート"},
+  { evtId: "SA-S4", evtNm: "こはねとの真剣勝負を見届ける", fadeEvt: "1", plcNm: "ビビッドストリート"},
 
   { evtId: "SA-R2", evtNm: "一緒に長風呂してリラックスする", fadeEvt: "1", plcNm: "バスルーム"},
 
