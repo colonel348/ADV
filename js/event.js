@@ -40,15 +40,11 @@ let waitItem = null;
 
 let currentSrcL = "";
 
-let currentLoopSourceSet = null;
-let loopTransitionCount = 0;
 let loopMessageWindowActive = false;
 let loopMessageWindowVisible = false;
-let loopMessageWindowShownOnce = false;
 let loopMessageWindowIndex = -1;
+let loopMessageWindowTimer = null;
 let ignoreNextLoopClick = false;
-
-const loopSourceSetCache = new Map();
 
 let isAutoMode = false;
 let isNextReady = false;
@@ -110,9 +106,8 @@ const FIRST_LOOP_FADE_SWITCH_BEFORE = 0.60;
 const LOOP_PREPARE_BEFORE = 0.5;
 const LOOP_SWITCH_BEFORE = 0.25;
 const LOOP_FADE_TIME = 250;
-const LOOP_MESSAGE_INTRO_REMAINING_TIME = 9;
+const LOOP_MESSAGE_DISPLAY_DELAY = 6000;
 const LOOP_MESSAGE_PRESS_DELAY = 500;
-const LOOP_SOURCE_PROBE_TIMEOUT = 5000;
 // fade時間
 const BLACK_FADE_TIME = 750;
 // A動画終了後、Nメッセージを表示するまでの待機時間
@@ -226,76 +221,7 @@ function getMovieSrc(msgIndex, ptn) {
   );
 }
 
-function getLoopVariantSrc(srcL, suffix) {
-  return String(srcL || "").replace(
-    /-L(\.mp4)([?#].*)?$/i,
-    `-L${suffix}$1$2`
-  );
-}
-
-function probeVideoSource(src) {
-  return new Promise(resolve => {
-    const probe = document.createElement("video");
-    let settled = false;
-
-    const finish = available => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timeoutId);
-      probe.removeAttribute("src");
-      probe.load();
-      resolve(available);
-    };
-
-    const timeoutId = setTimeout(
-      () => finish(false),
-      LOOP_SOURCE_PROBE_TIMEOUT
-    );
-
-    probe.preload = "metadata";
-    probe.muted = true;
-    probe.playsInline = true;
-    probe.addEventListener("loadedmetadata", () => finish(true), { once: true });
-    probe.addEventListener("error", () => finish(false), { once: true });
-    probe.src = src;
-    probe.load();
-  });
-}
-
-function resolveLoopSourceSet(srcL) {
-  if (loopSourceSetCache.has(srcL)) {
-    return loopSourceSetCache.get(srcL);
-  }
-
-  const introSrc = getLoopVariantSrc(srcL, "1");
-  const loopSrc = getLoopVariantSrc(srcL, "2");
-
-  const sourceSetPromise = Promise.all([
-    probeVideoSource(introSrc),
-    probeVideoSource(loopSrc)
-  ]).then(([hasIntro, hasLoop]) => {
-    if (hasIntro && hasLoop) {
-      return {
-        baseSrc: srcL,
-        introSrc,
-        loopSrc,
-        hasIntro: true
-      };
-    }
-
-    return {
-      baseSrc: srcL,
-      introSrc: srcL,
-      loopSrc: srcL,
-      hasIntro: false
-    };
-  });
-
-  loopSourceSetCache.set(srcL, sourceSetPromise);
-  return sourceSetPromise;
-}
-
-function setLoopVideoSource(video, src, role = "loop") {
+function setLoopVideoSource(video, src) {
   if (!video) return;
 
   if (video.dataset.loopSrc !== src) {
@@ -306,8 +232,6 @@ function setLoopVideoSource(video, src, role = "loop") {
     video.preload = "auto";
     video.load();
   }
-
-  video.dataset.loopRole = role;
 }
 
 /*************************************************
@@ -319,36 +243,10 @@ function setLoopVideoSource(video, src, role = "loop") {
  *************************************************/
 function prepareLoopVideos(srcL) {
   const video = activeLoopVideo;
-  const preloadSequence = loopPlaybackSequence;
 
-  video.dataset.loopBaseSrc = srcL;
-  resolveLoopSourceSet(srcL).then(sourceSet => {
-    if (
-      preloadSequence !== loopPlaybackSequence ||
-      video.dataset.loopBaseSrc !== srcL ||
-      loopWatchActive ||
-      video.classList.contains("show")
-    ) {
-      return;
-    }
-
-    setLoopVideoSource(
-      video,
-      sourceSet.introSrc,
-      sourceSet.hasIntro ? "intro" : "loop"
-    );
-    setLoopVideoSource(standbyLoopVideo, sourceSet.loopSrc, "loop");
-    warmupLoopVideo(video);
-  });
-
-  if (video.dataset.loopSrc === srcL) return;
-
-  video.pause();
-  delete video.dataset.loopWarmed;
-  video.dataset.loopSrc = srcL;
-  video.src = srcL;
-  video.preload = "auto";
-  video.load();
+  setLoopVideoSource(video, srcL);
+  setLoopVideoSource(standbyLoopVideo, srcL);
+  warmupLoopVideo(video);
 }
 
 /*************************************************
@@ -357,7 +255,7 @@ function prepareLoopVideos(srcL) {
 function prepareStandbyLoopVideo(srcL) {
   const video = standbyLoopVideo;
 
-  setLoopVideoSource(video, srcL, "loop");
+  setLoopVideoSource(video, srcL);
 }
 
 /*************************************************
@@ -539,6 +437,20 @@ function getLoopMessageWindowText(index) {
     : "-";
 }
 
+function clearLoopMessageWindowTimer() {
+  clearTimeout(loopMessageWindowTimer);
+  loopMessageWindowTimer = null;
+}
+
+function scheduleLoopMessageWindow() {
+  clearLoopMessageWindowTimer();
+
+  loopMessageWindowTimer = setTimeout(() => {
+    loopMessageWindowTimer = null;
+    showLoopMessageWindow();
+  }, LOOP_MESSAGE_DISPLAY_DELAY);
+}
+
 function activateLoopMessageWindow() {
   const windowElement = document.getElementById("loopMessageWindow");
   const textElement = document.getElementById("loopMessageWindowText");
@@ -551,8 +463,8 @@ function activateLoopMessageWindow() {
   windowElement.setAttribute("aria-hidden", "true");
   loopMessageWindowActive = true;
   loopMessageWindowVisible = false;
-  loopMessageWindowShownOnce = false;
   loopMessageWindowIndex = currentIndex;
+  scheduleLoopMessageWindow();
 }
 
 function showLoopMessageWindow() {
@@ -562,8 +474,8 @@ function showLoopMessageWindow() {
   const msgArea = document.getElementById("msgArea");
   if (!windowElement || !msgArea) return;
 
+  clearLoopMessageWindowTimer();
   loopMessageWindowVisible = true;
-  loopMessageWindowShownOnce = true;
   msgArea.style.opacity = 0;
   msgArea.classList.add("msg-hidden");
   windowElement.classList.remove("is-exiting");
@@ -585,9 +497,9 @@ function hideLoopMessageWindow() {
 }
 
 function deactivateLoopMessageWindow() {
+  clearLoopMessageWindowTimer();
   hideLoopMessageWindow();
   loopMessageWindowActive = false;
-  loopMessageWindowShownOnce = false;
   loopMessageWindowIndex = -1;
 }
 
@@ -637,8 +549,6 @@ function resetEventPlaybackForSelection() {
   currentIndex = 0;
   currentVideo = null;
   currentSrcL = "";
-  currentLoopSourceSet = null;
-  loopTransitionCount = 0;
   ignoreNextLoopClick = false;
   deactivateLoopMessageWindow();
   moviePattern = "";
@@ -2750,26 +2660,10 @@ function startLoopDoubleBuffer(srcL, firstEffect = false) {
   loopWatchActive = false;
   const loopSequence = ++loopPlaybackSequence;
 
-  resolveLoopSourceSet(srcL).then(sourceSet => {
-    if (loopSequence !== loopPlaybackSequence) return;
-    startResolvedLoopDoubleBuffer(sourceSet, firstEffect, loopSequence);
-  });
-
-}
-
-function startResolvedLoopDoubleBuffer(sourceSet, firstEffect, loopSequence) {
-
-  currentLoopSourceSet = sourceSet;
-  loopTransitionCount = 0;
-
   // A再生開始時に読み込んだ実表示用のL動画をそのまま使う。
   // ここでsrc設定とload()をやり直すと、iOS Safariではデコード待ちが発生する。
-  setLoopVideoSource(
-    activeLoopVideo,
-    sourceSet.introSrc,
-    sourceSet.hasIntro ? "intro" : "loop"
-  );
-  setLoopVideoSource(standbyLoopVideo, sourceSet.loopSrc, "loop");
+  setLoopVideoSource(activeLoopVideo, srcL);
+  setLoopVideoSource(standbyLoopVideo, srcL);
 
   activeLoopVideo.currentTime = 0;
   standbyLoopVideo.currentTime = 0;
@@ -2829,10 +2723,10 @@ function startResolvedLoopDoubleBuffer(sourceSet, firstEffect, loopSequence) {
   }, 2000);
 
   setTimeout(() => {
-    prepareStandbyLoopVideo(sourceSet.loopSrc);
+    prepareStandbyLoopVideo(srcL);
   }, 300);
 
-  watchLoopSeamless(sourceSet.loopSrc, loopSequence);
+  watchLoopSeamless(srcL, loopSequence);
 
 }
 
@@ -2867,16 +2761,6 @@ function watchLoopSeamless(srcL, loopSequence) {
     const remain =
       activeLoopVideo.duration -
       activeLoopVideo.currentTime;
-
-    if (
-      currentLoopSourceSet?.hasIntro &&
-      loopTransitionCount === 0 &&
-      activeLoopVideo.dataset.loopRole === "intro" &&
-      !loopMessageWindowShownOnce &&
-      remain <= LOOP_MESSAGE_INTRO_REMAINING_TIME
-    ) {
-      showLoopMessageWindow();
-    }
 
     // 終了直前
     if (remain <= LOOP_PREPARE_BEFORE) {
@@ -2920,16 +2804,6 @@ function switchLoopVideo(srcL, loopSequence) {
     activeLoopVideo = next;
     currentVideo = next;
     standbyLoopVideo = current;
-    loopTransitionCount++;
-
-    if (
-      !currentLoopSourceSet?.hasIntro &&
-      loopTransitionCount === 1 &&
-      !loopMessageWindowShownOnce
-    ) {
-      showLoopMessageWindow();
-    }
-
     setTimeout(() => {
       if (loopSequence !== loopPlaybackSequence) return;
       current.classList.remove("show", "front");
