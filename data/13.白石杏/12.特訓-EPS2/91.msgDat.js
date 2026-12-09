@@ -1,6 +1,6 @@
 ﻿window.msgData = [
 
-  { movId: "evt1" },
+  { movId: "evt1" }, 
     { msgId: "S", msgTxt: "分かった、全力で歌ってみせればいいんだね　で、違うやり方ってなにするの？" },
 
   { movId: "evt2" },
