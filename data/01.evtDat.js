@@ -18,7 +18,7 @@
 
   { evtId: "SA-S1", evtNm: "下半身のフォームを徹底指導する", fadeEvt: "2", plcNm: "ダンススタジオ"},
 
-  { evtId: "SA-S2", evtNm: "全裸で歌い切る度胸があるか試す", fadeEvt: "2", plcNm: "COLライブハウス"},
+  { evtId: "SA-S2", evtNm: "全裸で歌い切る度胸があるか試す", fadeEvt: "3", plcNm: "COLライブハウス"},
 
   { evtId: "SA-S4", evtNm: "こはねとの真剣勝負を見届ける", fadeEvt: "1", plcNm: "ビビッドストリート"},
 
