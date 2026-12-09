@@ -9,6 +9,7 @@ let currentData = null;
 let videoA;
 let videoL1;
 let videoL2;
+let videoB;
 
 let activeLoopVideo = null;
 let standbyLoopVideo = null;
@@ -40,11 +41,9 @@ let waitItem = null;
 
 let currentSrcL = "";
 
-let loopMessageWindowActive = false;
-let loopMessageWindowVisible = false;
-let loopMessageWindowIndex = -1;
-let loopMessageWindowTimer = null;
-let ignoreNextLoopClick = false;
+let openingSceneTransitionActive = false;
+let endingChoiceActive = false;
+let specialSceneTimers = [];
 
 let isAutoMode = false;
 let isNextReady = false;
@@ -106,8 +105,13 @@ const FIRST_LOOP_FADE_SWITCH_BEFORE = 0.60;
 const LOOP_PREPARE_BEFORE = 0.5;
 const LOOP_SWITCH_BEFORE = 0.25;
 const LOOP_FADE_TIME = 250;
-const LOOP_MESSAGE_DISPLAY_DELAY = 6000;
-const LOOP_MESSAGE_PRESS_DELAY = 500;
+// S/E背景演出。背景3秒の内訳は、0.5秒後に場所名表示、2秒表示、0.5秒待機。
+const OPENING_BACKGROUND_TIME = 3000;
+const OPENING_PLACE_SHOW_DELAY = 500;
+const OPENING_PLACE_VISIBLE_TIME = 2000;
+const OPENING_CROSS_FADE_TIME = 500;
+// S/EのL動画上でメッセージを表示する時間。
+const OPENING_LOOP_MESSAGE_TIME = 6000;
 // fade時間
 const BLACK_FADE_TIME = 750;
 // A動画終了後、Nメッセージを表示するまでの待機時間
@@ -153,7 +157,7 @@ function getPlayableEventData(data) {
 
   data.forEach(item => {
     if (item && Object.prototype.hasOwnProperty.call(item, "movId")) {
-      includeBlock = item.movId === "evt1" || item.movId === "evt2";
+      includeBlock = /^evt\d+$/.test(String(item.movId || ""));
     }
     if (includeBlock) playableData.push(item);
   });
@@ -182,11 +186,16 @@ function getMovieSequenceNo(targetIndex) {
       continue;
     }
 
-    if (item.msgId === "A" || item.msgId === "L") {
-      if (item.msgId !== previousVideoType) {
+    const videoType = getVideoType(item.msgId, index);
+    const sequenceType =
+      item.msgId === "W" && isIntegratedWhiteActionIndex(index)
+        ? "W"
+        : videoType;
+    if (videoType) {
+      if (sequenceType !== previousVideoType) {
         sequenceNo++;
       }
-      previousVideoType = item.msgId;
+      previousVideoType = sequenceType;
     } else {
       previousVideoType = "";
     }
@@ -195,11 +204,39 @@ function getMovieSequenceNo(targetIndex) {
   return sequenceNo;
 }
 
+function isIntegratedWhiteActionIndex(index) {
+  if (currentData?.[index]?.msgId !== "W") return false;
+
+  const movIndex = getCurrentMovItemIndex(index);
+  if (movIndex < 0) return false;
+
+  // 同じmovブロック内にAがあれば、従来のA→Wにおけるフェード用W。
+  // Aがなければ、A動画再生と白フェードを兼ねる統合Wとして扱う。
+  return !currentData
+    .slice(movIndex + 1, index)
+    .some(item => item?.msgId === "A");
+}
+
+function isActionMessageIndex(index) {
+  return currentData?.[index]?.msgId === "A" ||
+    isIntegratedWhiteActionIndex(index);
+}
+
+function getVideoType(msgId, index = -1) {
+  if (msgId === "S" || msgId === "E") return "L";
+  if (msgId === "A" || (msgId === "W" && isIntegratedWhiteActionIndex(index))) {
+    return "A";
+  }
+  return msgId === "L" ? "L" : "";
+}
+
 function findNextVideoMessageIndex(startIndex, msgId) {
 
   for (let index = startIndex + 1; index < currentData.length; index++) {
     const item = currentData[index];
     if ("movId" in item) break;
+    if (msgId === "A" && isActionMessageIndex(index)) return index;
+    if (msgId === "L" && ["S", "E"].includes(item.msgId)) return index;
     if (item.msgId === msgId) return index;
   }
 
@@ -219,6 +256,12 @@ function getMovieSrc(msgIndex, ptn) {
     getMovieSequenceNo(msgIndex),
     ptn
   );
+}
+
+function getLoopMovieSrc(movIndex) {
+  const targetLIndex = findNextVideoMessageIndex(movIndex, "L");
+  if (targetLIndex >= 0) return getMovieSrc(targetLIndex, "L");
+  return "";
 }
 
 function setLoopVideoSource(video, src) {
@@ -338,12 +381,11 @@ function preloadMovBlockMedia(movIndex, preloadLoop) {
 
   if (!preloadLoop) return;
 
-  const nextLIndex = findNextVideoMessageIndex(movIndex, "L");
-
-  if (nextLIndex < 0) return;
+  const srcL = getLoopMovieSrc(movIndex);
+  if (!srcL) return;
 
   stopLoopVideosForPreload();
-  prepareLoopVideos(getMovieSrc(nextLIndex, "L"));
+  prepareLoopVideos(srcL);
   warmupLoopVideo(activeLoopVideo);
 
 }
@@ -368,13 +410,12 @@ function preloadInitialLoopVideo() {
   }
 
   if (pattern === "AL" || pattern === "L") {
-    const targetLIndex = findNextVideoMessageIndex(movIndex, "L");
-
-    if (targetLIndex < 0) return;
+    const srcL = getLoopMovieSrc(movIndex);
+    if (!srcL) return;
 
     // 初回表示前に実表示用L動画の読み込みを開始
     prepareLoopVideos(
-      getMovieSrc(targetLIndex, "L")
+      srcL
     );
   }
 }
@@ -421,86 +462,112 @@ function warmupLoopVideo(video) {
   }
 }
 
-function isLoopMessageContext() {
-  const item = currentData?.[currentIndex];
-  return (
-    loopMessageWindowActive &&
-    item?.msgId === "L" &&
-    currentVideo !== videoA
+function clearSpecialSceneTimers() {
+  specialSceneTimers.forEach(timer => clearTimeout(timer));
+  specialSceneTimers = [];
+}
+
+function scheduleSpecialScene(callback, delay) {
+  const timer = setTimeout(() => {
+    specialSceneTimers = specialSceneTimers.filter(value => value !== timer);
+    callback();
+  }, delay);
+  specialSceneTimers.push(timer);
+  return timer;
+}
+
+function getBackgroundMovieSources(msgId) {
+  const eventDir = getEvtDir(tgtEvtData);
+  return msgId === "E"
+    ? [`${eventDir}/52.evt-B.mp4`, `${eventDir}/51.evt-B.mp4`]
+    : [`${eventDir}/51.evt-B.mp4`];
+}
+
+function loadBackgroundVideo(src) {
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      videoB.removeEventListener("loadeddata", handleLoaded);
+      videoB.removeEventListener("error", handleError);
+    };
+    const handleError = () => {
+      cleanup();
+      reject(new Error(`Failed to load background movie: ${src}`));
+    };
+    const startPlayback = () => {
+      cleanup();
+      videoB.loop = true;
+      videoB.currentTime = 0;
+      videoB.style.display = "block";
+      videoB.play().then(resolve).catch(reject);
+    };
+    const handleLoaded = () => startPlayback();
+
+    if (
+      videoB.dataset.backgroundSrc === src &&
+      videoB.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
+    ) {
+      startPlayback();
+      return;
+    }
+
+    videoB.pause();
+    videoB.dataset.backgroundSrc = src;
+    videoB.src = src;
+    videoB.preload = "auto";
+    videoB.addEventListener("loadeddata", handleLoaded, { once: true });
+    videoB.addEventListener("error", handleError, { once: true });
+    videoB.load();
+  });
+}
+
+async function prepareBackgroundVideo(msgId) {
+  let lastError = null;
+
+  for (const src of getBackgroundMovieSources(msgId)) {
+    try {
+      await loadBackgroundVideo(src);
+      return src;
+    } catch (error) {
+      lastError = error;
+    }
+  }
+
+  throw lastError || new Error("Background movie was not found.");
+}
+
+function hidePlaceTitle() {
+  const area = document.getElementById("titleArea");
+  area?.classList.remove("show");
+}
+
+function showPlaceTitle() {
+  const area = document.getElementById("titleArea");
+  const text = document.getElementById("titleText");
+  if (!area || !text) return;
+  text.innerText = tgtEvtData?.plcNm || "";
+  text.classList.remove("slide-in");
+  void text.offsetWidth;
+  text.classList.add("slide-in");
+  area.classList.add("show");
+}
+
+function hideEndingChoices() {
+  const windowElement = document.getElementById("endingChoiceWindow");
+  endingChoiceActive = false;
+  windowElement?.classList.remove("show");
+  windowElement?.setAttribute("aria-hidden", "true");
+  windowElement?.querySelectorAll(".endingChoiceButton").forEach(button =>
+    button.classList.remove("is-pressed")
   );
 }
 
-function getLoopMessageWindowText(index) {
-  const messageItem = currentData?.[index + 1];
-  return messageItem?.msgId === "M"
-    ? String(messageItem.msgTxt || "-")
-    : "-";
-}
-
-function clearLoopMessageWindowTimer() {
-  clearTimeout(loopMessageWindowTimer);
-  loopMessageWindowTimer = null;
-}
-
-function scheduleLoopMessageWindow() {
-  clearLoopMessageWindowTimer();
-
-  loopMessageWindowTimer = setTimeout(() => {
-    loopMessageWindowTimer = null;
-    showLoopMessageWindow();
-  }, LOOP_MESSAGE_DISPLAY_DELAY);
-}
-
-function activateLoopMessageWindow() {
-  const windowElement = document.getElementById("loopMessageWindow");
-  const textElement = document.getElementById("loopMessageWindowText");
-  if (!windowElement || !textElement) return;
-
-  if (loopMessageWindowActive && loopMessageWindowIndex === currentIndex) return;
-
-  textElement.textContent = getLoopMessageWindowText(currentIndex);
-  windowElement.classList.remove("show");
-  windowElement.setAttribute("aria-hidden", "true");
-  loopMessageWindowActive = true;
-  loopMessageWindowVisible = false;
-  loopMessageWindowIndex = currentIndex;
-  scheduleLoopMessageWindow();
-}
-
-function showLoopMessageWindow() {
-  if (!isLoopMessageContext() || loopMessageWindowVisible) return;
-
-  const windowElement = document.getElementById("loopMessageWindow");
-  const msgArea = document.getElementById("msgArea");
-  if (!windowElement || !msgArea) return;
-
-  clearLoopMessageWindowTimer();
-  loopMessageWindowVisible = true;
-  msgArea.style.opacity = 0;
-  msgArea.classList.add("msg-hidden");
-  windowElement.classList.remove("is-exiting");
-  windowElement.setAttribute("aria-hidden", "false");
-  windowElement.classList.add("show");
-}
-
-function hideLoopMessageWindow() {
-  const windowElement = document.getElementById("loopMessageWindow");
+function showEndingChoices() {
+  const windowElement = document.getElementById("endingChoiceWindow");
   if (!windowElement) return;
-
-  loopMessageWindowVisible = false;
-  if (windowElement.classList.contains("is-pressed")) {
-    windowElement.classList.add("is-exiting");
-    setTimeout(() => windowElement.classList.remove("is-exiting"), 300);
-  }
-  windowElement.classList.remove("show", "is-pressed");
-  windowElement.setAttribute("aria-hidden", "true");
-}
-
-function deactivateLoopMessageWindow() {
-  clearLoopMessageWindowTimer();
-  hideLoopMessageWindow();
-  loopMessageWindowActive = false;
-  loopMessageWindowIndex = -1;
+  endingChoiceActive = true;
+  document.getElementById("msgArea").style.opacity = 0;
+  windowElement.setAttribute("aria-hidden", "false");
+  requestAnimationFrame(() => windowElement.classList.add("show"));
 }
 
 function getNextProgressIndex(index) {
@@ -549,8 +616,10 @@ function resetEventPlaybackForSelection() {
   currentIndex = 0;
   currentVideo = null;
   currentSrcL = "";
-  ignoreNextLoopClick = false;
-  deactivateLoopMessageWindow();
+  openingSceneTransitionActive = false;
+  clearSpecialSceneTimers();
+  hideEndingChoices();
+  hidePlaceTitle();
   moviePattern = "";
   fullText = "";
   hasConfiguredWhiteFadePlayed = false;
@@ -565,6 +634,8 @@ function resetEventPlaybackForSelection() {
   videoA = replaceEventVideo(videoA, "videoA");
   videoL1 = replaceEventVideo(videoL1, "videoL1");
   videoL2 = replaceEventVideo(videoL2, "videoL2");
+  videoB = replaceEventVideo(videoB, "videoB");
+  videoB?.classList.add("background-movie");
   activeLoopVideo = videoL1;
   standbyLoopVideo = videoL2;
 
@@ -600,6 +671,7 @@ function startEventPlayback() {
   videoA = document.getElementById("videoA");
   videoL1 = document.getElementById("videoL1");
   videoL2 = document.getElementById("videoL2");
+  videoB = document.getElementById("videoB");
 
   activeLoopVideo = videoL1;
   standbyLoopVideo = videoL2;
@@ -616,19 +688,7 @@ function startEventPlayback() {
     "click",
     event => {
 
-      if (isLoopMessageContext()) {
-        if (ignoreNextLoopClick) {
-          ignoreNextLoopClick = false;
-          return;
-        }
-
-        if (loopMessageWindowVisible) {
-          hideLoopMessageWindow();
-        } else {
-          showLoopMessageWindow();
-        }
-        return;
-      }
+      if (endingChoiceActive) return;
 
       // 押下待ち以外は無効
       if (!isNextReady) {
@@ -642,30 +702,27 @@ function startEventPlayback() {
     }
   );
 
-  document.getElementById("loopMessageWindow")?.addEventListener(
-    "click",
-    event => {
-      event.stopPropagation();
-      if (!isLoopMessageContext()) return;
-      if (ignoreNextLoopClick) {
-        ignoreNextLoopClick = false;
-        return;
-      }
+  document.getElementById("endingNextDayBtn")?.addEventListener("click", event => {
+    event.stopPropagation();
+    if (!endingChoiceActive) return;
+    event.currentTarget.classList.add("is-pressed");
+    endingChoiceActive = false;
+    setTimeout(() => {
+      hideEndingChoices();
+      startFinalVideoBlackFade(currentVideo);
+    }, 180);
+  });
 
-      const windowElement = event.currentTarget;
-      if (windowElement.classList.contains("is-pressed")) return;
-
-      if (isTyping) finishTyping();
-      isNextReady = false;
-      windowElement.classList.add("is-pressed");
-
-      setTimeout(() => {
-        if (!isLoopMessageContext()) return;
-        hideLoopMessageWindow();
-        nextStep();
-      }, LOOP_MESSAGE_PRESS_DELAY);
-    }
-  );
+  document.getElementById("endingTitleBtn")?.addEventListener("click", event => {
+    event.stopPropagation();
+    if (!endingChoiceActive) return;
+    event.currentTarget.classList.add("is-pressed");
+    endingChoiceActive = false;
+    setTimeout(() => {
+      hideEndingChoices();
+      moveTitle();
+    }, 180);
+  });
 
   const titleBtn =
     document.getElementById("titleBtn");
@@ -733,13 +790,6 @@ function startEventPlayback() {
       const dx =
         e.changedTouches[0].clientX
         - touchStartX;
-
-      if (Math.hypot(dx, dy) > 16) {
-        ignoreNextLoopClick = true;
-        setTimeout(() => {
-          ignoreNextLoopClick = false;
-        }, 400);
-      }
 
       const msgArea =
         document.getElementById(
@@ -925,16 +975,11 @@ async function init() {
 
       currentIndex = movIndex;
 
-      // 出現順指定で途中のブロックへ移動した場合、スキップした範囲の
+      // デバッグで途中から開始する場合、指定されたLをすでに通過していれば
       // 白フェードを再実行しない。
-      const fadeMovNo = String(tgtEvtData?.fadeEvt || "");
-      hasConfiguredWhiteFadePlayed = Boolean(fadeMovNo) &&
-        currentData
-          .slice(0, movIndex)
-          .some(item =>
-            item.movId &&
-            String(item.movId).charAt(3) === fadeMovNo
-          );
+      const configuredFadeIndex = getConfiguredWhiteFadeLIndex();
+      hasConfiguredWhiteFadePlayed =
+        configuredFadeIndex >= 0 && configuredFadeIndex < movIndex;
 
     }
 
@@ -955,7 +1000,7 @@ async function init() {
   // 通常開始
   else {
 
-    // 場所名はselect画面で表示済みのため、追加待機を挟まず直接開始する。
+    // S開始イベントでは本編の背景動画上に場所名を表示する。
     showCurrent();
 
   }
@@ -972,10 +1017,6 @@ function nextStep() {
   autoTimer = null;
 
   clearATextTimer();
-
-  if (currentData?.[currentIndex]?.msgId === "L") {
-    deactivateLoopMessageWindow();
-  }
 
   // 非表示状態なら
   if (
@@ -1039,17 +1080,9 @@ function nextStep() {
     currentData[currentIndex];
 
   const nextItem = currentData[currentIndex + 1];
-  const nextLoopMovItemIndex =
-    nextItem?.msgId === "L"
-      ? getCurrentMovItemIndex(currentIndex + 1)
-      : -1;
-  const nextLoopMovId =
-    nextLoopMovItemIndex >= 0
-      ? currentData[nextLoopMovItemIndex]?.movId
-      : "";
   const isConfiguredFirstLoopFade =
     nextItem?.msgId === "L" &&
-    shouldUseFirstLoopWhiteFade(nextLoopMovId);
+    shouldUseFirstLoopWhiteFade(currentIndex + 1);
 
   // N→Aと通常のN→Lでは、次の動画とメッセージを実際に表示できるまで
   // 現在のキャラ名・Nメッセージを残す。初回Lの既存演出は変更しない。
@@ -1154,11 +1187,11 @@ function nextStep() {
 
     if (
       isFirstMovIdBlock ||
-      shouldUseFirstLoopWhiteFade(movId)
+      shouldUseFirstLoopWhiteFade(currentIndex)
     ) {
 
       const useWhiteFade =
-        startInitialLoopVideo(currentSrcL, movId);
+        startInitialLoopVideo(currentSrcL, currentIndex);
 
       pendingLoop = false;
 
@@ -1336,14 +1369,6 @@ function refreshNextIcon() {
 
   isNextReady = false;
 
-  if (
-    currentData?.[currentIndex]?.msgId === "L" &&
-    currentVideo !== videoA
-  ) {
-    nextIcon.innerText = "";
-    return;
-  }
-
   if (moviePattern === "A" &&
       currentVideo === videoA) {
 
@@ -1421,15 +1446,15 @@ function isLongAVideo() {
 
 function getAStageInfo() {
   const currentItem = currentData[currentIndex];
-  if (!currentItem || currentItem.msgId !== "A") return null;
+  if (!currentItem || !isActionMessageIndex(currentIndex)) return null;
   if (currentVideo !== videoA) return null;
 
   const prevItem = currentData[currentIndex - 1];
   const nextItem = currentData[currentIndex + 1];
 
   return {
-    isFirstA: !(prevItem && prevItem.msgId === "A"),
-    hasNextA: !!(nextItem && nextItem.msgId === "A"),
+    isFirstA: !(prevItem && isActionMessageIndex(currentIndex - 1)),
+    hasNextA: !!(nextItem && isActionMessageIndex(currentIndex + 1)),
     isLongA: isLongAVideo()
   };
 }
@@ -1453,12 +1478,37 @@ function startAutoNext() {
   const currentItem =
     currentData[currentIndex];
 
+  // S/EはL動画上でメッセージを6秒表示する。
+  // Sは黒フェードして次の段落へ進み、Eは終了選択肢へ切り替える。
   if (
-    currentItem?.msgId === "L" &&
+    ["S", "E"].includes(currentItem?.msgId) &&
     currentVideo !== videoA
   ) {
-    isNextReady = false;
-    document.getElementById("nextIcon")?.classList.remove("show", "auto");
+    const messageIndex = currentIndex;
+    autoTimer = setTimeout(() => {
+      if (
+        currentIndex !== messageIndex ||
+        currentData[currentIndex]?.msgId !== currentItem.msgId
+      ) {
+        return;
+      }
+
+      if (currentItem.msgId === "E") {
+        fadeOutCurrentMessage();
+        showEndingChoices();
+        return;
+      }
+
+      nextStep();
+    }, OPENING_LOOP_MESSAGE_TIME);
+    return;
+  }
+
+  // 統合WはA動画の終了時に白フェードするまで同じメッセージを維持する。
+  if (
+    isIntegratedWhiteActionIndex(currentIndex) &&
+    currentVideo === videoA
+  ) {
     return;
   }
 
@@ -1467,7 +1517,7 @@ function startAutoNext() {
   // --------------------
   if (
     currentItem &&
-    currentItem.msgId === "A" &&
+    isActionMessageIndex(currentIndex) &&
     currentVideo === videoA
   ) {
 
@@ -1495,7 +1545,7 @@ function startAutoNext() {
 
         if (
           !nowItem ||
-          nowItem.msgId !== "A" ||
+          !isActionMessageIndex(currentIndex) ||
           currentVideo !== videoA
         ) {
           return;
@@ -1583,7 +1633,7 @@ function countContinuousA(index) {
 
     const item = currentData[i];
 
-    if (!item || item.msgId !== "A") {
+    if (!item || !isActionMessageIndex(i)) {
       break;
     }
 
@@ -1615,7 +1665,7 @@ function getContinuousAIndex(index) {
 
     const item = currentData[i];
 
-    if (!item || item.msgId !== "A") {
+    if (!item || !isActionMessageIndex(i)) {
       break;
     }
 
@@ -1666,7 +1716,7 @@ function moveSelect(
  *************************************************/
 function moveTitle() {
 
-  deactivateLoopMessageWindow();
+  hideEndingChoices();
   setFade(true);
   document.getElementById("msgArea").style.opacity = 0;
 
@@ -1682,7 +1732,7 @@ function moveTitle() {
  *************************************************/
 function moveSkip() {
 
-  deactivateLoopMessageWindow();
+  hideEndingChoices();
   setFade(true);
   document.getElementById("msgArea").style.opacity = 0;
 
@@ -1742,22 +1792,41 @@ function setFade(show, color = null) {
 }
 
 /*************************************************
- * 初回L動画の白フェード判定
+ * fadeEvtで指定された登場順のL動画か判定
  *************************************************/
-function shouldUseFirstLoopWhiteFade(movId) {
+function getConfiguredWhiteFadeLIndex() {
+
+  if (!Array.isArray(currentData)) return -1;
+
+  const targetOrder = Number(String(tgtEvtData?.fadeEvt || "").trim());
+
+  if (!Number.isInteger(targetOrder) || targetOrder < 1) return -1;
+
+  let loopOrder = 0;
+
+  for (let index = 0; index < currentData.length; index++) {
+    if (currentData[index]?.msgId !== "L") continue;
+    loopOrder++;
+    if (loopOrder === targetOrder) return index;
+  }
+
+  return -1;
+
+}
+
+function shouldUseFirstLoopWhiteFade(messageIndex) {
 
   return (
     !hasConfiguredWhiteFadePlayed &&
-    String(tgtEvtData?.fadeEvt || "") ===
-    String(movId || "").charAt(3)
+    messageIndex === getConfiguredWhiteFadeLIndex()
   );
 
 }
 
-function startInitialLoopVideo(srcL, movId) {
+function startInitialLoopVideo(srcL, messageIndex) {
 
   const useWhiteFade =
-    shouldUseFirstLoopWhiteFade(movId);
+    shouldUseFirstLoopWhiteFade(messageIndex);
 
   if (useWhiteFade) {
     hasConfiguredWhiteFadePlayed = true;
@@ -1803,7 +1872,7 @@ function getMoviePattern(startIndex) {
     // A
     // --------------------
 
-    if (item.msgId === "A") {
+    if (isActionMessageIndex(i)) {
 
       hasA = true;
 
@@ -1813,7 +1882,7 @@ function getMoviePattern(startIndex) {
     // L
     // --------------------
 
-    else if (item.msgId === "L") {
+    else if (["L", "S", "E"].includes(item.msgId)) {
 
       hasL = true;
 
@@ -1859,7 +1928,7 @@ function findNextAIndex(startIndex) {
 
     if ("movId" in item) break;
 
-    if (item.msgId === "A") {
+    if (isActionMessageIndex(i)) {
       return i;
     }
 
@@ -1906,6 +1975,89 @@ function isFirstBlockAfterMovIdChange(movItemIndex) {
   return true;
 }
 
+function runAfterVideoFrame(video, callback) {
+  let completed = false;
+  const finish = () => {
+    if (completed) return;
+    completed = true;
+    callback();
+  };
+  const confirmFrame = () => {
+    if (typeof video.requestVideoFrameCallback === "function") {
+      video.requestVideoFrameCallback(finish);
+    } else {
+      requestAnimationFrame(() => requestAnimationFrame(finish));
+    }
+  };
+  if (!video.paused && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+    confirmFrame();
+  } else {
+    video.addEventListener("playing", confirmFrame, { once: true });
+  }
+}
+
+function playOpeningScene(movItem, messageIndex) {
+  isBusy = true;
+  clearSpecialSceneTimers();
+  const msgId = currentData?.[messageIndex]?.msgId;
+
+  // Eは直前のL動画から始まるため、黒フェードを解除する前に
+  // 両方のL動画レイヤーを停止・非表示にして残像を防ぐ。
+  if (msgId === "E") {
+    stopLoopVideosForPreload();
+  }
+
+  prepareBackgroundVideo(msgId)
+    .then(() => {
+      if (currentData?.[messageIndex]?.msgId !== msgId) return;
+
+      runAfterVideoFrame(videoB, () => {
+        if (currentData?.[messageIndex]?.msgId !== msgId) return;
+        currentVideo = videoB;
+        videoB.classList.add("show");
+        setFade(false);
+
+        scheduleSpecialScene(showPlaceTitle, OPENING_PLACE_SHOW_DELAY);
+        scheduleSpecialScene(
+          hidePlaceTitle,
+          OPENING_PLACE_SHOW_DELAY + OPENING_PLACE_VISIBLE_TIME
+        );
+        scheduleSpecialScene(() => {
+          if (currentData?.[messageIndex]?.msgId !== msgId) return;
+          openingSceneTransitionActive = true;
+          playMovie(movItem, messageIndex);
+        }, OPENING_BACKGROUND_TIME);
+      });
+    })
+    .catch(error => {
+      console.error(error);
+      isBusy = false;
+    });
+}
+
+function playOpeningLoopMovie(srcL) {
+  prepareLoopVideos(srcL);
+  startLoopDoubleBuffer(srcL);
+
+  const loopVideo = activeLoopVideo;
+  runAfterLoopPlaybackConfirmed(loopVideo, () => {
+    if (!openingSceneTransitionActive || loopVideo !== activeLoopVideo) return;
+
+    openingSceneTransitionActive = false;
+    currentVideo = loopVideo;
+    videoB.style.transitionDuration = `${OPENING_CROSS_FADE_TIME}ms`;
+    videoB.classList.remove("show");
+
+    scheduleSpecialScene(() => {
+      videoB.pause();
+      videoB.style.display = "none";
+      videoB.style.transitionDuration = "";
+      isBusy = false;
+      nextStep();
+    }, OPENING_CROSS_FADE_TIME);
+  });
+}
+
 /*************************************************
  * 現在行表示
  *************************************************/
@@ -1919,17 +2071,19 @@ function showCurrent() {
   if ("msgTxt" in item) {
 
     const msgId = item.msgId;
-
-    if (msgId === "L" && currentVideo !== videoA) {
-      activateLoopMessageWindow();
-    }
+    const isIntegratedWhiteAction = isIntegratedWhiteActionIndex(currentIndex);
 
     // --------------------
     // Lメッセージ待機
     // --------------------
 
     if (
-      (msgId === "L" || msgId === "W" || msgId === "B" || msgId === "N") &&
+      (
+        msgId === "L" ||
+        (msgId === "W" && !isIntegratedWhiteAction) ||
+        msgId === "B" ||
+        msgId === "N"
+      ) &&
       currentVideo === videoA
     ) {
 
@@ -1943,7 +2097,11 @@ function showCurrent() {
     // フェードイン
     // --------------------
 
-    if (msgId === "B" || msgId === "W" || msgId === "N") {
+    if (
+      msgId === "B" ||
+      (msgId === "W" && !isIntegratedWhiteAction) ||
+      msgId === "N"
+    ) {
 
       setFade(true, msgId);
 
@@ -1953,7 +2111,7 @@ function showCurrent() {
       if (waitMovie) {
 
         if (
-          msgId === "A" ||
+          isActionMessageIndex(currentIndex) ||
           msgId === "L"
         ) {
 
@@ -1965,7 +2123,7 @@ function showCurrent() {
             moviePattern === "L" &&
             (
               isFirstBlockAfterMovIdChange(movItemIndex) ||
-              shouldUseFirstLoopWhiteFade(waitItem?.movId)
+              shouldUseFirstLoopWhiteFade(currentIndex)
             );
 
           delayMessage = true;
@@ -1974,7 +2132,7 @@ function showCurrent() {
 
           // Aメッセージは、A動画のフレームが実際に表示されたことを
           // 確認した後にshowCurrentを再実行して表示する。
-          if (msgId === "A" || isFirstLoopOnly) {
+          if (isActionMessageIndex(currentIndex) || isFirstLoopOnly) {
             return;
           }
 
@@ -2013,7 +2171,7 @@ function showCurrent() {
     setFade(true);
 
     const isLoopToNextMovie =
-      currentData[currentIndex - 1]?.msgId === "L";
+      ["L", "S"].includes(currentData[currentIndex - 1]?.msgId);
 
     const evtWaitTime =
       isAfterTitle
@@ -2043,11 +2201,23 @@ function showCurrent() {
       // Lのみの開始前にNがある場合は、黒画面中にL要素も実再生準備する。
       preloadMovBlockMedia(
         currentIndex,
-        nextMsgId === "N" && moviePattern === "L"
+        moviePattern === "L" &&
+          (nextMsgId === "N" || ["S", "E"].includes(nextMsgId))
       );
 
+      if (nextMsgId === "S" || nextMsgId === "E") {
+        waitMovie = false;
+        waitItem = null;
+        playOpeningScene(item, currentIndex + 1);
+        return;
+      }
+
       // 次がフェードなら動画再生しない
-      if (nextMsgId === "N" || nextMsgId === "B" || nextMsgId === "W") {
+      if (
+        nextMsgId === "N" ||
+        nextMsgId === "B" ||
+        (nextMsgId === "W" && !isActionMessageIndex(currentIndex + 1))
+      ) {
 
         waitMovie = true;
         waitItem = item;
@@ -2427,26 +2597,29 @@ function playMovie(item, aMsgIndex = null) {
       ? aMsgIndex
       : findNextAIndex(movStartIndex);
 
-  const targetLIndex =
-    findNextVideoMessageIndex(movStartIndex, "L");
-
   const srcA = getMovieSrc(targetAIndex, "A");
-  const srcL = getMovieSrc(targetLIndex, "L");
+  const srcL = getLoopMovieSrc(movStartIndex);
+  const targetLIndex = findNextVideoMessageIndex(movStartIndex, "L");
 
   currentSrcL = srcL;
 
   // Lのみ
   if (moviePattern === "L") {
 
+    if (openingSceneTransitionActive) {
+      playOpeningLoopMovie(srcL);
+      return;
+    }
+
     if (
       isFirstMovIdBlock ||
-      shouldUseFirstLoopWhiteFade(movId)
+      shouldUseFirstLoopWhiteFade(targetLIndex)
     ) {
 
       prepareLoopVideos(srcL);
 
       const useWhiteFade =
-        startInitialLoopVideo(srcL, movId);
+        startInitialLoopVideo(srcL, targetLIndex);
 
       if (!useWhiteFade && waitMovie) {
 
@@ -3060,10 +3233,25 @@ function playSeamlessMovie(srcA, srcL, movId) {
 
       playbackConfirmed = true;
 
-      // 実フレームを確認できた時点で、すぐ黒フェードを解除する。
-      // ここでさらに BLACK_FADE_TIME 待つと、再生済みのA動画が
-      // 約1秒間黒画面の裏で進んでしまう。
-      setFade(false);
+      let messageDelay = FIRST_A_MSG_DELAY_TIME;
+
+      if (openingSceneTransitionActive) {
+        openingSceneTransitionActive = false;
+        videoA.style.transitionDuration = `${OPENING_CROSS_FADE_TIME}ms`;
+        videoB.style.transitionDuration = `${OPENING_CROSS_FADE_TIME}ms`;
+        videoA.classList.add("show");
+        videoB.classList.remove("show");
+        messageDelay = OPENING_CROSS_FADE_TIME;
+        scheduleSpecialScene(() => {
+          videoB.pause();
+          videoB.style.display = "none";
+          videoB.style.transitionDuration = "";
+          videoA.style.transitionDuration = "";
+        }, OPENING_CROSS_FADE_TIME);
+      } else {
+        // 実フレームを確認できた時点で、すぐ黒フェードを解除する。
+        setFade(false);
+      }
 
       setTimeout(() => {
 
@@ -3083,7 +3271,7 @@ function playSeamlessMovie(srcA, srcL, movId) {
           nextStep();
         }
 
-      }, FIRST_A_MSG_DELAY_TIME);
+      }, messageDelay);
 
     };
 
@@ -3158,14 +3346,20 @@ function playSeamlessMovie(srcA, srcL, movId) {
     const nextItem =
       currentData[currentIndex + 1];
 
+    const isIntegratedWhiteAction =
+      isIntegratedWhiteActionIndex(currentIndex);
+
     const useEarlyWhiteFade =
-      nextItem &&
+      isIntegratedWhiteAction ||
       (
-        nextItem.msgId === "W" ||
+        nextItem &&
         (
-          moviePattern === "AL" &&
-          shouldUseFirstLoopWhiteFade(movId) &&
-          !["B", "W", "N"].includes(nextItem.msgId)
+          nextItem.msgId === "W" ||
+          (
+            moviePattern === "AL" &&
+            shouldUseFirstLoopWhiteFade(currentIndex + 1) &&
+            !["B", "W", "N"].includes(nextItem.msgId)
+          )
         )
       );
 
@@ -3179,6 +3373,31 @@ function playSeamlessMovie(srcA, srcL, movId) {
 
     // 終了直前
     if (remain <= switchBefore) {
+
+      // 統合Wはメッセージを表示したまま、A動画の終了前から白フェードする。
+      if (isIntegratedWhiteAction) {
+        setFade(true, "W");
+
+        if (isActionMessageIndex(currentIndex + 1)) {
+          const movStartIndex = getCurrentMovItemIndex(currentIndex);
+          waitMovie = true;
+          waitItem = currentData[movStartIndex];
+          pendingLoop = false;
+        } else {
+          pendingLoop = moviePattern === "AL";
+        }
+
+        setTimeout(() => {
+          videoA.classList.remove("show");
+          videoA.pause();
+          videoA.style.display = "none";
+          currentVideo = null;
+          isBusy = false;
+          if (!isTyping) startAutoNext();
+        }, BLACK_FADE_TIME);
+
+        return;
+      }
 
       // イベント末尾のA動画は、停止フレームが見える前に
       // 終了2秒前から1.5秒かけて黒で覆う。
@@ -3305,17 +3524,17 @@ function playSeamlessMovie(srcA, srcL, movId) {
 
           if (
             isFirstBlockAfterMovIdChange(movStartIndex) ||
-            shouldUseFirstLoopWhiteFade(movId)
+            shouldUseFirstLoopWhiteFade(currentIndex + 1)
           ) {
 
             const useWhiteFade =
-              shouldUseFirstLoopWhiteFade(movId);
+              shouldUseFirstLoopWhiteFade(currentIndex + 1);
 
             if (useWhiteFade) {
               document.getElementById("msgArea").style.opacity = 0;
             }
 
-            startInitialLoopVideo(srcL, movId);
+            startInitialLoopVideo(srcL, currentIndex + 1);
 
             currentVideo = activeLoopVideo;
 

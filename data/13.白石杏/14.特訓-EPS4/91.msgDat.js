@@ -1,22 +1,21 @@
 ﻿window.msgData = [
 
-  { movId: "evt1" },
+  { movId: "evt2" },
+    { msgId: "L", msgTxt: "てすと" },
+  { movId: "evt2" },
     { msgId: "N", msgTxt: "情けない気持ちも、隠したい弱さも全部脱ぎ捨てて、　今のこはねと、本気で勝負したい……っ！" },
     { msgId: "A", msgTxt: "（ドキドキする……でも、弱かった自分はここまで）　……こはね、いくよ……！" },
     { msgId: "L", msgTxt: "♪――――――っ！！　（今すごく気持ちいい……！もっと、もっと……！）" },
-    { msgId: "M", msgTxt: "そのまま静かに見続ける" },
-  { movId: "evt1" },
+  { movId: "evt2" },
     { msgId: "A", msgTxt: "（もっと遠くへ……覚悟を決めてきたんだ……っ！）　♪――――――っ！！！！" },
     { msgId: "A", msgTxt: "♪――――っ……！！　……はぁ……、すぅ……っ、はぁっ……！" },
-  { movId: "evt2" },
+  { movId: "evt3" },
     { msgId: "N", msgTxt: "（頭がぼーっとする……　今の私の歌、ちゃんと届いたかな……っ）" },
     { msgId: "A", chrNm: "こはね", msgTxt: "杏、ちゃん……！すごかった……！　すっごく、かっこよかったよ……っ！" },
     { msgId: "L", msgTxt: "こはね……っ、ありがとう……！　こはねと本気で歌い合えて、本当に良かった……！" },
-    { msgId: "M", msgTxt: "杏のもとに歩いていく" },
-  { movId: "evt2" },
+  { movId: "evt3" },
     { msgId: "A", msgTxt: "……ふふっ　（あ、彰人……、見に来てくれたんだ）" },
     { msgId: "L", msgTxt: "ここまで来られたのは彰人のおかげだよ　……ありがとう、これからもよろしくね" },
-    { msgId: "M", msgTxt: "「……ああ、油断すんなよ」" },
   { movId: "home" },
     { msgId: "A", msgTxt: "今なら、どこまでも行けそうな気がするんだ　私たちで絶対にRADWEEKENDを超えようね" }
 

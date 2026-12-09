@@ -113,7 +113,7 @@ function getSelPath(evt) {
 }
 
 function getMsgDataPath(evt) {
-  return getEvtDir(evt) + "/31.msgDat.js";
+  return getEvtDir(evt) + "/91.msgDat.js";
 }
 
 function getSelectionMsgDataPath(targetChrId) {

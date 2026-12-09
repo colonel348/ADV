@@ -95,7 +95,7 @@ window.visualViewport?.addEventListener(
 );
 
 let cardList, bgImg, bgFade, fade, decideBtn;
-let levelSelector, levelValue, selectionTitleArea, selectionTitleText, previewEventName;
+let levelSelector, levelValue;
 let selectVideo1, selectVideo2, selectPreloadVideo, activeSelectVideo, standbySelectVideo;
 let screen = "character";
 let selectedLevel = 1;
@@ -132,8 +132,6 @@ let modeHomeShowTimer = null;
 let modeHomeAutoHideTimer = null;
 let modeSelectionTimer = null;
 let modeSelectionPending = false;
-let eventDecisionTimer = null;
-let eventDecisionPending = false;
 let modeHomeLoadSequence = 0;
 let deferredSelectionIntroStart = null;
 const SELECTION_PRESS_DELAY = 220;
@@ -1367,134 +1365,6 @@ function preloadSelectedEventPlayback(evt) {
   return request;
 }
 
-function enterEventPreview() {
-  if (eventDecisionPending || !tgtEvtData || isEventLocked(tgtEvtData)) return;
-  const viewport = document.getElementById("viewport");
-  const previewEvtId = tgtEvtData.evtId;
-  // ②でアイドル読込が始まる前に③へ進んだ場合も、ここで必ず本編の準備を始める。
-  preloadSelectedEventPlayback(tgtEvtData);
-  viewport.classList.remove("preview-controls-visible", "preview-button-visible");
-  clearTimeout(selectionChangeTimer);
-  clearTimeout(eventDecisionTimer);
-  eventDecisionPending = true;
-  decideBtn.classList.add("pressed");
-  setTimeout(() => decideBtn.classList.remove("pressed"), 500);
-  viewport.classList.add("decision-activating");
-
-  eventDecisionTimer = setTimeout(() => {
-    eventDecisionTimer = null;
-    if (screen !== "event" || tgtEvtData?.evtId !== previewEvtId) {
-      eventDecisionPending = false;
-      viewport.classList.remove("decision-activating");
-      decideBtn.classList.remove("pressed");
-      return;
-    }
-
-    eventDecisionPending = false;
-    viewport.classList.remove("decision-activating");
-    viewport.classList.add("screen-transitioning", "decision-leaving");
-    fade.classList.add("show");
-
-    selectionChangeTimer = setTimeout(() => {
-    screen = "preview";
-    viewport.dataset.screen = screen;
-    viewport.classList.remove("decision-leaving");
-    const previewName = String(tgtEvtData.evtNm || "");
-    const previewInitial = document.createElement("span");
-    const previewRest = document.createElement("span");
-    previewInitial.className = "previewEventNameInitial";
-    previewRest.className = "previewEventNameRest";
-    previewInitial.textContent = previewName.charAt(0);
-    previewRest.textContent = previewName.slice(1);
-    previewEventName.dataset.mode = tgtEvtData.evtId.charAt(3);
-    previewEventName.replaceChildren(previewInitial, previewRest);
-    selectionTitleText.textContent = tgtEvtData.plcNm || "";
-    selectionTitleText.classList.remove("slide-in");
-    selectionTitleText.offsetHeight;
-    selectionTitleText.classList.add("slide-in");
-    selectionTitleArea.classList.add("show");
-
-    let videoReady = false;
-    let placeHidden = false;
-
-    const revealPreview = () => {
-      if (
-        !videoReady ||
-        !placeHidden ||
-        screen !== "preview" ||
-        tgtEvtData?.evtId !== previewEvtId
-      ) {
-        return;
-      }
-
-      viewport.classList.add("preview-button-visible");
-      fade.classList.remove("show");
-      setTimeout(() => {
-        if (screen === "preview" && tgtEvtData?.evtId === previewEvtId) {
-          viewport.classList.add("preview-controls-visible");
-        }
-      }, 150);
-      setTimeout(() => {
-        if (screen !== "preview" || tgtEvtData?.evtId !== previewEvtId) return;
-        viewport.classList.remove("screen-transitioning");
-      }, 500);
-    };
-
-    playSelectionLoop(getEventLoopPath(tgtEvtData), () => {
-      videoReady = true;
-      revealPreview();
-    });
-
-    // 黒画面上で場所名を約1.5秒表示し、完全に消えてから映像を見せる。
-    setTimeout(() => {
-      if (screen !== "preview" || tgtEvtData?.evtId !== previewEvtId) return;
-      selectionTitleArea.classList.remove("show");
-
-      setTimeout(() => {
-        placeHidden = true;
-        revealPreview();
-      }, PREVIEW_PLACE_FADE_TIME);
-    }, PREVIEW_PLACE_DISPLAY_TIME);
-    }, 500);
-  }, SELECTION_PRESS_DELAY);
-}
-
-function returnToEventSelection() {
-  const viewport = document.getElementById("viewport");
-  viewport.classList.remove("preview-controls-visible", "preview-button-visible");
-  viewport.classList.remove("decision-return-visible");
-  viewport.classList.add("screen-transitioning", "returning-from-preview");
-  fade.classList.add("show");
-
-  clearTimeout(selectionChangeTimer);
-  selectionChangeTimer = setTimeout(() => {
-    screen = "event";
-    viewport.dataset.screen = screen;
-    previewEventName.replaceChildren();
-    delete previewEventName.dataset.mode;
-    selectionTitleArea.classList.remove("show");
-    playSelectionLoop(getCharacterLoopPath(), () => {
-      fade.classList.remove("show");
-      setTimeout(() => {
-        if (screen === "event") viewport.classList.add("decision-return-visible");
-      }, 100);
-      setTimeout(() => {
-        viewport.classList.remove(
-          "screen-transitioning",
-          "returning-from-preview",
-          "decision-return-visible"
-        );
-      }, 600);
-    });
-  }, 500);
-}
-
-function showPlaceAndEventVideo(evt) {
-  // 旧呼び出しとの互換用。場所名と動画切替は③への遷移時だけ行う。
-  if (!evt) return;
-  selectionTitleText.textContent = evt.plcNm || "";
-}
-
 function prepareSelectionVideo(video, src) {
   if (video.dataset.src === src) return;
   video.pause();
@@ -1853,17 +1723,12 @@ function stopSelectionVideos() {
 }
 
 function showEventSelection(restartCommonVideo = true, onVideoReady = null) {
-  clearTimeout(eventDecisionTimer);
-  eventDecisionTimer = null;
-  eventDecisionPending = false;
-  document.getElementById("viewport").classList.remove("decision-activating");
   decideBtn.classList.remove("pressed");
   evtIdx = -1;
   evtId = "";
   tgtEvtData = null;
   updateEventLevelStatus();
   updateFilteredEvents();
-  updateDecideButton();
   createCards();
   bgImg.src = getChrSelPath(chrId);
   // 選択動画が遅れても①のキャラクター画像を見せず、黒背景を維持する。
@@ -1894,22 +1759,15 @@ function changeLevel() {
 }
 
 function goBackSelection() {
-  if (screen === "preview") {
-    returnToEventSelection();
-  } else if (screen === "event") {
+  if (screen === "event") {
     setScreen("mode", true);
   } else if (screen === "mode") {
     setScreen("character", true);
   }
 }
 
-function updateDecideButton() {
-  decideBtn.classList.toggle("decideBtn-hs", chrId === "FF");
-  decideBtn.classList.toggle("decideBtn-ps", chrId !== "FF");
-}
-
 function goToEvent() {
-  if (isDeciding || !tgtEvtData || isEventLocked(tgtEvtData)) return;
+  if (isDeciding || screen !== "event" || !tgtEvtData || isEventLocked(tgtEvtData)) return;
   if (
     document.body.dataset.selectionHost !== "event" ||
     typeof window.startEmbeddedEventPlayback !== "function"
@@ -1918,6 +1776,8 @@ function goToEvent() {
   }
 
   isDeciding = true;
+  // ③を経由しなくても、押下演出中に本編先頭動画の準備を継続する。
+  preloadSelectedEventPlayback(tgtEvtData);
   const viewport = document.getElementById("viewport");
   viewport.classList.add("preview-starting");
   document.body.classList.add("preview-starting");
@@ -1951,14 +1811,15 @@ function handleDecision() {
     decideBtn.classList.remove("locked-feedback");
     decideBtn.offsetWidth;
     decideBtn.classList.add("locked-feedback");
-    decideBtn.addEventListener("animationend", () => {
+    const clearLockedFeedback = event => {
+      if (event.target !== decideBtn) return;
       decideBtn.classList.remove("locked-feedback");
-    }, { once: true });
+      decideBtn.removeEventListener("animationend", clearLockedFeedback);
+    };
+    decideBtn.addEventListener("animationend", clearLockedFeedback);
     return;
   }
   if (screen === "event") {
-    enterEventPreview();
-  } else if (screen === "preview") {
     goToEvent();
   }
 }
@@ -2009,10 +1870,6 @@ function bindInteractions() {
   document.getElementById("backBtn").addEventListener("click", event => {
     event.stopPropagation();
     goBackSelection();
-  });
-  document.getElementById("previewTapPrompt").addEventListener("click", event => {
-    event.stopPropagation();
-    if (screen === "preview") goToEvent();
   });
   document.getElementById("selectTitleBtn").addEventListener("click", event => {
     event.stopPropagation();
@@ -2101,7 +1958,7 @@ window.returnFromEmbeddedEventPlayback = function (options = {}) {
   tgtEvtData = null;
   isDeciding = false;
 
-  // 再読込せずに戻るため、③・④で付与した一時状態を明示的に破棄する。
+  // 再読込せずに戻るため、②・④で付与した一時状態を明示的に破棄する。
   clearTimeout(screenTransitionTimer);
   clearTimeout(eventPlaybackPreloadTimer);
   window.releaseEmbeddedEventPreloads();
@@ -2172,12 +2029,9 @@ window.addEventListener("load", () => {
   }
 
   cardList = document.getElementById("cardList");
-  decideBtn = document.getElementById("decideBtn");
+  decideBtn = document.getElementById("previewTapPrompt");
   levelSelector = document.getElementById("levelSelector");
   levelValue = document.getElementById("levelValue");
-  selectionTitleArea = document.getElementById("selectionTitleArea");
-  selectionTitleText = document.getElementById("selectionTitleText");
-  previewEventName = document.getElementById("previewEventName");
   selectPreloadVideo = document.getElementById("selectPreloadVideo");
   readSelectionParams();
   bindInteractions();

@@ -66,16 +66,34 @@
     const urls = [];
     let sequenceNo = 0;
     let previousVideoType = "";
+    let hasExplicitActionMessage = false;
+
+    if (["S", "E"].includes(data[movIndex + 1]?.msgId)) {
+      // Eでは52を優先するが、存在確認は再生時に行う。
+      // 初期読込ではSとEの共通フォールバックである51を準備する。
+      urls.push(getEvtDir(evt) + "/51.evt-B.mp4");
+    }
 
     for (let index = movIndex + 1; index < data.length; index++) {
       const item = data[index];
       if (!item || Object.prototype.hasOwnProperty.call(item, "movId")) break;
 
-      if (item.msgId === "A" || item.msgId === "L") {
-        if (item.msgId !== previousVideoType) sequenceNo++;
-        const src = getMoviePath(evt, movId, sequenceNo, item.msgId);
+      let videoType = item.msgId;
+      if (item.msgId === "S" || item.msgId === "E") {
+        videoType = "L";
+      } else if (item.msgId === "W" && !hasExplicitActionMessage) {
+        videoType = "A";
+      }
+
+      if (videoType === "A" || videoType === "L") {
+        const sequenceType = item.msgId === "W" && videoType === "A"
+          ? "W"
+          : videoType;
+        if (sequenceType !== previousVideoType) sequenceNo++;
+        const src = getMoviePath(evt, movId, sequenceNo, videoType);
         if (!urls.includes(src)) urls.push(src);
-        previousVideoType = item.msgId;
+        previousVideoType = sequenceType;
+        if (item.msgId === "A") hasExplicitActionMessage = true;
       } else {
         previousVideoType = "";
       }
