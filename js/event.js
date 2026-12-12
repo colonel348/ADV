@@ -43,6 +43,7 @@ let currentSrcL = "";
 
 let openingSceneTransitionActive = false;
 let endingChoiceActive = false;
+let endingChoiceSuppressClickUntil = 0;
 let specialSceneTimers = [];
 
 let isAutoMode = false;
@@ -201,7 +202,13 @@ function getMovieSequenceNo(targetIndex) {
     }
   }
 
-  return sequenceNo;
+  // S/Eは同じmovIdの連番1を背景動画（B）として使用するため、
+  // 本編のA/L動画は連番2から開始する。
+  return sequenceNo + (
+    ["S", "E"].includes(currentData?.[targetIndex]?.msgId)
+      ? 1
+      : 0
+  );
 }
 
 function isIntegratedWhiteActionIndex(index) {
@@ -214,17 +221,21 @@ function isIntegratedWhiteActionIndex(index) {
   // Aがなければ、A動画再生と白フェードを兼ねる統合Wとして扱う。
   return !currentData
     .slice(movIndex + 1, index)
-    .some(item => item?.msgId === "A");
+    .some(item => ["A", "S"].includes(item?.msgId));
 }
 
 function isActionMessageIndex(index) {
-  return currentData?.[index]?.msgId === "A" ||
+  return ["A", "S"].includes(currentData?.[index]?.msgId) ||
     isIntegratedWhiteActionIndex(index);
 }
 
 function getVideoType(msgId, index = -1) {
-  if (msgId === "S" || msgId === "E") return "L";
-  if (msgId === "A" || (msgId === "W" && isIntegratedWhiteActionIndex(index))) {
+  if (msgId === "E") return "L";
+  if (
+    msgId === "A" ||
+    msgId === "S" ||
+    (msgId === "W" && isIntegratedWhiteActionIndex(index))
+  ) {
     return "A";
   }
   return msgId === "L" ? "L" : "";
@@ -236,7 +247,7 @@ function findNextVideoMessageIndex(startIndex, msgId) {
     const item = currentData[index];
     if ("movId" in item) break;
     if (msgId === "A" && isActionMessageIndex(index)) return index;
-    if (msgId === "L" && ["S", "E"].includes(item.msgId)) return index;
+    if (msgId === "L" && item.msgId === "E") return index;
     if (item.msgId === msgId) return index;
   }
 
@@ -479,8 +490,8 @@ function scheduleSpecialScene(callback, delay) {
 function getBackgroundMovieSources(msgId) {
   const eventDir = getEvtDir(tgtEvtData);
   return msgId === "E"
-    ? [`${eventDir}/52.evt-B.mp4`, `${eventDir}/51.evt-B.mp4`]
-    : [`${eventDir}/51.evt-B.mp4`];
+    ? [`${eventDir}/41.evt-B.mp4`, `${eventDir}/11.evt-B.mp4`]
+    : [`${eventDir}/11.evt-B.mp4`];
 }
 
 function loadBackgroundVideo(src) {
@@ -554,6 +565,7 @@ function showPlaceTitle() {
 function hideEndingChoices() {
   const windowElement = document.getElementById("endingChoiceWindow");
   endingChoiceActive = false;
+  endingChoiceSuppressClickUntil = 0;
   windowElement?.classList.remove("show");
   windowElement?.setAttribute("aria-hidden", "true");
   windowElement?.querySelectorAll(".endingChoiceButton").forEach(button =>
@@ -561,10 +573,18 @@ function hideEndingChoices() {
   );
 }
 
+function setEndingChoicesVisible(visible) {
+  const windowElement = document.getElementById("endingChoiceWindow");
+  if (!windowElement || !endingChoiceActive) return;
+  windowElement.classList.toggle("show", visible);
+  windowElement.setAttribute("aria-hidden", visible ? "false" : "true");
+}
+
 function showEndingChoices() {
   const windowElement = document.getElementById("endingChoiceWindow");
   if (!windowElement) return;
   endingChoiceActive = true;
+  endingChoiceSuppressClickUntil = 0;
   document.getElementById("msgArea").style.opacity = 0;
   windowElement.setAttribute("aria-hidden", "false");
   requestAnimationFrame(() => windowElement.classList.add("show"));
@@ -705,6 +725,7 @@ function startEventPlayback() {
   document.getElementById("endingNextDayBtn")?.addEventListener("click", event => {
     event.stopPropagation();
     if (!endingChoiceActive) return;
+    if (Date.now() < endingChoiceSuppressClickUntil) return;
     event.currentTarget.classList.add("is-pressed");
     endingChoiceActive = false;
     setTimeout(() => {
@@ -716,6 +737,7 @@ function startEventPlayback() {
   document.getElementById("endingTitleBtn")?.addEventListener("click", event => {
     event.stopPropagation();
     if (!endingChoiceActive) return;
+    if (Date.now() < endingChoiceSuppressClickUntil) return;
     event.currentTarget.classList.add("is-pressed");
     endingChoiceActive = false;
     setTimeout(() => {
@@ -802,6 +824,12 @@ function startEventPlayback() {
 
       if (dy > 80) {
 
+        if (endingChoiceActive) {
+          endingChoiceSuppressClickUntil = Date.now() + 500;
+          setEndingChoicesVisible(false);
+          return;
+        }
+
         msgArea.classList.add(
           "msg-hidden"
         );
@@ -813,6 +841,12 @@ function startEventPlayback() {
       // --------------------
 
       else if (dy < -80) {
+
+        if (endingChoiceActive) {
+          endingChoiceSuppressClickUntil = Date.now() + 500;
+          setEndingChoicesVisible(true);
+          return;
+        }
 
         msgArea.classList.remove(
           "msg-hidden"
@@ -1478,10 +1512,10 @@ function startAutoNext() {
   const currentItem =
     currentData[currentIndex];
 
-  // S/EはL動画上でメッセージを6秒表示する。
-  // Sは黒フェードして次の段落へ進み、Eは終了選択肢へ切り替える。
+  // EはL動画上でメッセージを6秒表示して終了選択肢へ切り替える。
+  // Sは通常のAメッセージとして、A動画の終了に合わせて進行する。
   if (
-    ["S", "E"].includes(currentItem?.msgId) &&
+    currentItem?.msgId === "E" &&
     currentVideo !== videoA
   ) {
     const messageIndex = currentIndex;
@@ -1493,13 +1527,8 @@ function startAutoNext() {
         return;
       }
 
-      if (currentItem.msgId === "E") {
-        fadeOutCurrentMessage();
-        showEndingChoices();
-        return;
-      }
-
-      nextStep();
+      fadeOutCurrentMessage();
+      showEndingChoices();
     }, OPENING_LOOP_MESSAGE_TIME);
     return;
   }
@@ -1882,7 +1911,7 @@ function getMoviePattern(startIndex) {
     // L
     // --------------------
 
-    else if (["L", "S", "E"].includes(item.msgId)) {
+    else if (["L", "E"].includes(item.msgId)) {
 
       hasL = true;
 
@@ -2171,7 +2200,7 @@ function showCurrent() {
     setFade(true);
 
     const isLoopToNextMovie =
-      ["L", "S"].includes(currentData[currentIndex - 1]?.msgId);
+      currentData[currentIndex - 1]?.msgId === "L";
 
     const evtWaitTime =
       isAfterTitle
@@ -2202,7 +2231,7 @@ function showCurrent() {
       preloadMovBlockMedia(
         currentIndex,
         moviePattern === "L" &&
-          (nextMsgId === "N" || ["S", "E"].includes(nextMsgId))
+          (nextMsgId === "N" || nextMsgId === "E")
       );
 
       if (nextMsgId === "S" || nextMsgId === "E") {
