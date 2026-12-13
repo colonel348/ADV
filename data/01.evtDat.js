@@ -12,7 +12,7 @@
 
   { evtId: "AK-S4", evtNm: "大河の元へ向かい覚悟を見せる", fadeEvt: "2", plcNm: "空港"},
 
-  { evtId: "AK-C2", evtNm: "ヌードデッサンのモデルに命じる", fadeEvt: "2", plcNm: "神山高校 - 美術室"},
+  { evtId: "AK-C2", evtNm: "ヌードデッサンのモデルに命じる", fadeEvt: "3", plcNm: "神山高校 - 美術室"},
 
   { evtId: "AK-C3", evtNm: "男達の欲望と熱を受け止めさせる", fadeEvt: "1", plcNm: "ライブハウス"},
 

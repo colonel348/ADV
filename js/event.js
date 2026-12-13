@@ -2074,6 +2074,10 @@ function playOpeningLoopMovie(srcL) {
 
     openingSceneTransitionActive = false;
     currentVideo = loopVideo;
+    // Bの下のLを不透明にしてからBだけを消し、黒背景の透けを防ぐ。
+    loopVideo.style.transitionDuration = "0ms";
+    loopVideo.classList.add("show");
+    void loopVideo.offsetWidth;
     videoB.style.transitionDuration = `${OPENING_CROSS_FADE_TIME}ms`;
     videoB.classList.remove("show");
 
@@ -2081,6 +2085,7 @@ function playOpeningLoopMovie(srcL) {
       videoB.pause();
       videoB.style.display = "none";
       videoB.style.transitionDuration = "";
+      loopVideo.style.transitionDuration = "";
       isBusy = false;
       nextStep();
     }, OPENING_CROSS_FADE_TIME);
@@ -3266,9 +3271,11 @@ function playSeamlessMovie(srcA, srcL, movId) {
 
       if (openingSceneTransitionActive) {
         openingSceneTransitionActive = false;
-        videoA.style.transitionDuration = `${OPENING_CROSS_FADE_TIME}ms`;
+        // Bを表示したまま下のAを不透明にし、Bだけをフェードアウトする。
+        videoA.style.transitionDuration = "0ms";
         videoB.style.transitionDuration = `${OPENING_CROSS_FADE_TIME}ms`;
         videoA.classList.add("show");
+        void videoA.offsetWidth;
         videoB.classList.remove("show");
         messageDelay = OPENING_CROSS_FADE_TIME;
         scheduleSpecialScene(() => {
