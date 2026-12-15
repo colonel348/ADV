@@ -599,6 +599,7 @@ function getNextProgressIndex(index) {
 }
 
 let eventPlaybackStarted = false;
+let firstLoopPresentationPending = false;
 let embeddedPlaybackParams = null;
 let committedLvKbnBeforePlayback = "";
 let hasRankResultContext = false;
@@ -616,6 +617,7 @@ function replaceEventVideo(video, id) {
 }
 
 function resetEventPlaybackForSelection() {
+  firstLoopPresentationPending = false;
   clearTimeout(typingTimer);
   clearTimeout(autoTimer);
   clearTimeout(aTextTimer);
@@ -1021,7 +1023,7 @@ async function init() {
 
   preloadInitialLoopVideo();
   // 実表示用videoへ先頭A/Lのsrcを設定できたため、③まで使用した
-  // メタデータ先読込用videoを解放してデコーダー・メモリ競合を避ける。
+  // 先読込用videoを解放してデコーダー・メモリ競合を避ける。
   window.releaseEmbeddedEventPreloads?.(evtId);
 
   // デバッグ開始
@@ -2095,7 +2097,7 @@ function playOpeningLoopMovie(srcL) {
 /*************************************************
  * 現在行表示
  *************************************************/
-function showCurrent() {
+function showCurrent(videoFrameConfirmed = false) {
 
   let delayMessage = false;
 
@@ -2149,24 +2151,13 @@ function showCurrent() {
           msgId === "L"
         ) {
 
-          const movItemIndex =
-            getCurrentMovItemIndex(currentIndex);
-
-          const isFirstLoopOnly =
-            msgId === "L" &&
-            moviePattern === "L" &&
-            (
-              isFirstBlockAfterMovIdChange(movItemIndex) ||
-              shouldUseFirstLoopWhiteFade(currentIndex)
-            );
-
           delayMessage = true;
 
           playMovie(waitItem, currentIndex);
 
-          // Aメッセージは、A動画のフレームが実際に表示されたことを
+          // A/Lメッセージは、動画のフレームが実際に表示されたことを
           // 確認した後にshowCurrentを再実行して表示する。
-          if (isActionMessageIndex(currentIndex) || isFirstLoopOnly) {
+          if (isActionMessageIndex(currentIndex) || msgId === "L") {
             return;
           }
 
@@ -2174,6 +2165,30 @@ function showCurrent() {
 
       }
 
+    }
+
+    // 固定時間だけでは回線・デコードの遅延を吸収できない。
+    // Lの全開始経路で、白演出終了と実フレームの描画を待つ。
+    if (msgId === "L" && !videoFrameConfirmed) {
+      isBusy = true;
+      const messageIndex = currentIndex;
+      const messageData = currentData;
+      const waitForPresentation = () => {
+        if (currentData !== messageData || currentIndex !== messageIndex || isReturningToSelection) return;
+        if (firstLoopPresentationPending) {
+          requestAnimationFrame(waitForPresentation);
+          return;
+        }
+        const loopVideo = activeLoopVideo;
+        runAfterLoopPlaybackConfirmed(loopVideo, () => {
+          if (currentData !== messageData || currentIndex !== messageIndex || isReturningToSelection) return;
+          currentVideo = loopVideo;
+          isBusy = false;
+          showCurrent(true);
+        });
+      };
+      waitForPresentation();
+      return;
     }
 
     const chrNm =
@@ -2756,9 +2771,13 @@ function playMovie(item, aMsgIndex = null) {
  *************************************************/
 function startFirstLoopDoubleBuffer(srcL) {
 
+  firstLoopPresentationPending = true;
+  const messageData = currentData;
   setFade(true, "W");
 
   setTimeout(() => {
+
+    if (currentData !== messageData || isReturningToSelection) return;
 
     // 白で隠れている間にAを消す
     videoA.classList.remove("show");
@@ -2769,26 +2788,15 @@ function startFirstLoopDoubleBuffer(srcL) {
 
     currentVideo = activeLoopVideo;
 
-    const waitShow = () => {
-
-      if (activeLoopVideo.classList.contains("show")) {
-
-        // show直後ではなく、少し描画を待ってから白フェード解除
-        setTimeout(() => {
-
-          setFade(false);
-
-        }, 200);
-
-        return;
-
-      }
-
-      requestAnimationFrame(waitShow);
-
-    };
-
-    waitShow();
+    const loopVideo = activeLoopVideo;
+    const sequence = loopPlaybackSequence;
+    runAfterLoopPlaybackConfirmed(loopVideo, () => {
+      setTimeout(() => {
+        if (currentData !== messageData || sequence !== loopPlaybackSequence || isReturningToSelection) return;
+        setFade(false);
+        firstLoopPresentationPending = false;
+      }, 200);
+    });
 
   }, FIRST_LOOP_WHITE_WAIT);
 

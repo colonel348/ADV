@@ -1348,7 +1348,8 @@ function preloadSelectedEventPlayback(evt) {
       video.className = "selectPreloadMovie";
       video.muted = true;
       video.playsInline = true;
-      video.preload = "metadata";
+      // 決定演出中にも本体を取得し、本編開始時のネットワーク待ちを減らす。
+      video.preload = "auto";
       video.src = src;
       video.load();
       document.getElementById("preloadImageStage").appendChild(video);
