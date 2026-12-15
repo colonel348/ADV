@@ -1876,7 +1876,7 @@ function bindInteractions() {
     event.stopPropagation();
     selectControlArea.classList.remove("show");
     if (document.body.dataset.selectionHost === "event") {
-      location.href = "./select.html?chrId=" + encodeURIComponent(chrId);
+      window.returnToCharacterSelection();
       return;
     }
     setScreen("character", true);
@@ -1940,6 +1940,77 @@ function initializeCharacterSelection() {
     image.src = getChrSelPath(id);
   }))).then(() => { viewport.style.opacity = 1; });
 }
+
+window.returnToCharacterSelection = function () {
+  const viewport = document.getElementById("viewport");
+
+  befEvtId = "";
+  previousEventLevel = 0;
+  lvKbn = "";
+  rankResultFrom = "";
+  rankResultPending = false;
+  initialEvtId = "";
+  selectedMode = "";
+  evtId = "";
+  evtIdx = -1;
+  tgtEvtData = null;
+  isDeciding = false;
+  modeSelectionPending = false;
+  suppressCharacterClick = false;
+  suppressEventCardClick = false;
+  chrIdx = Math.max(0, chrList.indexOf(chrId));
+
+  clearTimeout(screenTransitionTimer);
+  clearTimeout(eventPlaybackPreloadTimer);
+  clearTimeout(selectionChangeTimer);
+  clearTimeout(levelSwitchTimer);
+  clearTimeout(modeSelectionTimer);
+  clearTimeout(characterAnimationTimer);
+  hideModeHomeMessage();
+  window.releaseEmbeddedEventPreloads();
+  stopSelectionVideos();
+
+  viewport.classList.remove(
+    "preview-starting",
+    "screen-transitioning",
+    "screen-leaving",
+    "mode-to-event",
+    "event-to-mode",
+    "event-to-character",
+    "character-to-event",
+    "event-revealing",
+    "event-reveal-visible",
+    "mode-buttons-leaving",
+    "mode-return-preparing",
+    "mode-return-visible",
+    "event-cards-static",
+    "returning-to-mode"
+  );
+  document.body.classList.remove(
+    "event-playback",
+    "preview-starting",
+    "preview-black-transition",
+    "event-start-leaving",
+    "event-rank-cutover",
+    "event-rank-hidden",
+    "event-rank-initializing"
+  );
+  document.getElementById("selectControlArea")?.classList.remove("show");
+  decideBtn?.classList.remove("pressed");
+  fade?.classList.remove("show");
+
+  const nextUrl = new URL(location.href);
+  nextUrl.search = "";
+  nextUrl.searchParams.set("chrId", chrId);
+  history.replaceState(null, "", nextUrl.href);
+
+  viewport.style.opacity = 1;
+  setScreen("character", false, () => {
+    requestAnimationFrame(() => {
+      document.getElementById("fade")?.classList.remove("show", "fade-white");
+    });
+  });
+};
 
 window.returnFromEmbeddedEventPlayback = function (options = {}) {
   const viewport = document.getElementById("viewport");

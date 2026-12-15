@@ -8,7 +8,7 @@
 
   { evtId: "AK-S1", evtNm: "どの状況でも歌い切る特訓をする", fadeEvt: "1", plcNm: "WEEKEND GARAGE"},
 
-  { evtId: "AK-S3", evtNm: "過酷な登山を全裸で挑ませる", fadeEvt: "1", plcNm: "登山道入口"},
+  { evtId: "AK-S3", evtNm: "過酷な登山を全裸で挑ませる", fadeEvt: "2", plcNm: "登山道入口"},
 
   { evtId: "AK-S4", evtNm: "大河の元へ向かい覚悟を見せる", fadeEvt: "2", plcNm: "空港"},
 
@@ -24,7 +24,7 @@
 
   { evtId: "SA-R2", evtNm: "一緒に長風呂してリラックスする", fadeEvt: "1", plcNm: "バスルーム"},
 
-  { evtId: "SA-C1", evtNm: "上半身裸になることを命じる", fadeEvt: "2", plcNm: "神山高校 - 廊下"},
+  { evtId: "SA-C1", evtNm: "上半身裸になることを命じる", fadeEvt: "4", plcNm: "神山高校 - 廊下"},
 
   { evtId: "SA-C3", evtNm: "同級生の前で辱めを受けさせる", fadeEvt: "1", plcNm: "神山高校 - 教室"}
 

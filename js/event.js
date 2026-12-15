@@ -5,6 +5,55 @@
 let currentIndex = 0;
 
 let currentData = null;
+let eventVideoPrefetcher = null;
+let eventVideoPrefetchPlan = [];
+let eventVideoPrefetchStarted = false;
+
+function initializeEventVideoPrefetch() {
+  eventVideoPrefetcher?.dispose();
+  eventVideoPrefetcher = EventMedia.createVideoPrefetcher();
+  eventVideoPrefetchPlan = [];
+  eventVideoPrefetchStarted = false;
+  let block = -1;
+  currentData.forEach((item, index) => {
+    if ("movId" in item) block = index;
+    if (block < 0) return;
+    if (["S", "E"].includes(item.msgId)) {
+      getBackgroundMovieSources(item.msgId, false).forEach(src => {
+        eventVideoPrefetchPlan.push({ index, block, src, background: true });
+      });
+    }
+    const type = getVideoType(item.msgId, index);
+    if (type) eventVideoPrefetchPlan.push({ index, block, src: getMovieSrc(index, type, false) });
+  });
+  [videoA, videoL1, videoL2, videoB].forEach(video => {
+    // 再生中の映像が通信待ちなら、追加取得を止めて帯域を譲る。
+    video.addEventListener("waiting", () => {
+      if (currentVideo === video) eventVideoPrefetcher?.pause();
+    });
+    video.addEventListener("playing", () => {
+      if (eventVideoPrefetchStarted && currentVideo === video) refreshEventVideoPrefetch();
+    });
+  });
+}
+
+function refreshEventVideoPrefetch() {
+  if (!eventVideoPrefetcher || isReturningToSelection) return;
+  eventVideoPrefetchStarted = true;
+  const block = getCurrentMovItemIndex(currentIndex);
+  const previousBlock = getCurrentMovItemIndex(block - 1);
+  // 現在・直前の段落は、フェード中やLの再ループで参照されるので保持する。
+  const protectedUrls = eventVideoPrefetchPlan
+    .filter(item => item.block === block || item.block === previousBlock)
+    .map(item => item.src);
+  const activeSrc = currentVideo?.currentSrc || currentVideo?.src;
+  const upcoming = [...new Set(eventVideoPrefetchPlan
+    .filter(item => item.index > currentIndex || (item.index === currentIndex && !item.background))
+    .map(item => item.src))]
+    .filter(src => new URL(eventVideoPrefetcher.resolve(src), location.href).href !== activeSrc)
+    .slice(0, 6);
+  eventVideoPrefetcher.update(upcoming, protectedUrls);
+}
 
 let videoA;
 let videoL1;
@@ -254,19 +303,20 @@ function findNextVideoMessageIndex(startIndex, msgId) {
   return -1;
 }
 
-function getMovieSrc(msgIndex, ptn) {
+function getMovieSrc(msgIndex, ptn, usePrefetch = true) {
 
   if (msgIndex < 0) return "";
 
   const movIndex = getCurrentMovItemIndex(msgIndex);
   const movId = movIndex >= 0 ? currentData[movIndex].movId : "";
 
-  return getMoviePath(
+  const src = getMoviePath(
     tgtEvtData,
     movId,
     getMovieSequenceNo(msgIndex),
     ptn
   );
+  return usePrefetch ? (eventVideoPrefetcher?.resolve(src) || src) : src;
 }
 
 function getLoopMovieSrc(movIndex) {
@@ -277,6 +327,8 @@ function getLoopMovieSrc(movIndex) {
 
 function setLoopVideoSource(video, src) {
   if (!video) return;
+  // A開始時に決めたLのURLも、再生直前に取得済みデータへ解決し直す。
+  src = eventVideoPrefetcher?.resolve(src) || src;
 
   if (video.dataset.loopSrc !== src) {
     video.pause();
@@ -487,11 +539,12 @@ function scheduleSpecialScene(callback, delay) {
   return timer;
 }
 
-function getBackgroundMovieSources(msgId) {
+function getBackgroundMovieSources(msgId, usePrefetch = true) {
   const eventDir = getEvtDir(tgtEvtData);
-  return msgId === "E"
+  const sources = msgId === "E"
     ? [`${eventDir}/41.evt-B.mp4`, `${eventDir}/11.evt-B.mp4`]
     : [`${eventDir}/11.evt-B.mp4`];
+  return usePrefetch ? sources.map(src => eventVideoPrefetcher?.resolve(src) || src) : sources;
 }
 
 function loadBackgroundVideo(src) {
@@ -617,6 +670,10 @@ function replaceEventVideo(video, id) {
 }
 
 function resetEventPlaybackForSelection() {
+  eventVideoPrefetcher?.dispose();
+  eventVideoPrefetcher = null;
+  eventVideoPrefetchPlan = [];
+  eventVideoPrefetchStarted = false;
   firstLoopPresentationPending = false;
   clearTimeout(typingTimer);
   clearTimeout(autoTimer);
@@ -1021,6 +1078,7 @@ async function init() {
 
   }
 
+  initializeEventVideoPrefetch();
   preloadInitialLoopVideo();
   // 実表示用videoへ先頭A/Lのsrcを設定できたため、③まで使用した
   // 先読込用videoを解放してデコーダー・メモリ競合を避ける。
@@ -1747,13 +1805,26 @@ function moveSelect(
  *************************************************/
 function moveTitle() {
 
+  if (isReturningToSelection) return;
+  isReturningToSelection = true;
+  isNextReady = false;
+  clearTimeout(autoTimer);
+  clearATextTimer();
   hideEndingChoices();
   setFade(true);
   document.getElementById("msgArea").style.opacity = 0;
 
   setTimeout(() => {
-    location.href =
-      './select.html?chrId=' + encodeURIComponent(chrId);
+    if (currentVideo) currentVideo.pause();
+    resetEventPlaybackForSelection();
+
+    if (typeof window.returnToCharacterSelection !== "function") {
+      console.error("タイトル画面へ戻す処理を初期化できませんでした。");
+      isReturningToSelection = false;
+      return;
+    }
+
+    window.returnToCharacterSelection();
   }, BLACK_FADE_TIME);
 
 }
@@ -2047,6 +2118,7 @@ function playOpeningScene(movItem, messageIndex) {
         currentVideo = videoB;
         videoB.classList.add("show");
         setFade(false);
+        refreshEventVideoPrefetch();
 
         scheduleSpecialScene(showPlaceTitle, OPENING_PLACE_SHOW_DELAY);
         scheduleSpecialScene(
@@ -2375,6 +2447,15 @@ function changeMessage(chrNm, msg) {
 /*************************************************
  * メッセージ送り
  *************************************************/
+function formatMessagePunctuationSpacing(text) {
+
+  return String(text || "").replace(
+    /([！？]+)(?=[^\s　！？、。，．」』）】〕〉》”’])/g,
+    "$1 "
+  );
+
+}
+
 function startTyping(text) {
 
   clearTimeout(typingTimer);
@@ -2388,7 +2469,7 @@ function startTyping(text) {
 
   nextIcon.classList.remove("show");
 
-  fullText = text;
+  fullText = formatMessagePunctuationSpacing(text);
 
   msgEl.innerHTML = "";
 
@@ -2821,6 +2902,7 @@ function runAfterLoopPlaybackConfirmed(video, callback) {
     }
 
     confirmed = true;
+    refreshEventVideoPrefetch();
     callback();
 
   };
@@ -3196,6 +3278,7 @@ function startFinalVideoBlackFade(targetVideo) {
  * 動画シームレス再生
  *************************************************/
 function playSeamlessMovie(srcA, srcL, movId) {
+  srcA = eventVideoPrefetcher?.resolve(srcA) || srcA;
 
   const playbackSequence = ++aPlaybackSequence;
 
@@ -3274,6 +3357,7 @@ function playSeamlessMovie(srcA, srcL, movId) {
       }
 
       playbackConfirmed = true;
+      refreshEventVideoPrefetch();
 
       let messageDelay = FIRST_A_MSG_DELAY_TIME;
 

@@ -105,9 +105,102 @@
     return urls;
   }
 
+  // 後続動画はデコーダーを使わず1本ずつ取得する。完了したものだけ
+  // Blob URLに切り替えるため、途中の取得失敗は通常再生に影響しない。
+  function createVideoPrefetcher(maxBytes = 128 * 1024 * 1024) {
+    const cache = new Map();
+    const failed = new Set();
+    let queue = [];
+    let bytes = 0;
+    let enabled = false;
+    let disposed = false;
+    let pending = null;
+
+    async function pump() {
+      if (!enabled || disposed || pending) return;
+      const src = queue.find(url => !cache.has(url) && !failed.has(url));
+      if (!src || bytes >= maxBytes) return;
+      const controller = new AbortController();
+      pending = { src, controller };
+      const timeout = setTimeout(() => {
+        failed.add(src);
+        controller.abort();
+      }, 20000);
+      let reader;
+      try {
+        const response = await fetch(src, {
+          signal: controller.signal, priority: "low", credentials: "same-origin"
+        });
+        if (!response.ok || !response.body) throw new Error("Video prefetch failed");
+        const available = maxBytes - bytes;
+        if (Number(response.headers.get("content-length")) > available) {
+          await response.body.cancel();
+          // 空き容量が増えた次の進行時に再試行する。
+          return;
+        }
+        reader = response.body.getReader();
+        const chunks = [];
+        let size = 0;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          size += value.byteLength;
+          if (size > available) {
+            await reader.cancel();
+            return;
+          }
+          chunks.push(value);
+        }
+        if (disposed || controller.signal.aborted || !queue.includes(src)) return;
+        const blob = new Blob(chunks, { type: "video/mp4" });
+        cache.set(src, { url: URL.createObjectURL(blob), size });
+        bytes += size;
+      } catch (error) {
+        if (!controller.signal.aborted) failed.add(src);
+      } finally {
+        clearTimeout(timeout);
+        reader?.releaseLock();
+        pending = null;
+      }
+      // 現在動画のイベント処理へ制御を戻してから次を取得する。
+      if (enabled && !disposed) setTimeout(pump, 100);
+    }
+
+    return {
+      resolve: src => cache.get(src)?.url || src,
+      update(urls, protectedUrls = []) {
+        if (disposed) return;
+        queue = [...new Set(urls.filter(Boolean))];
+        const keep = new Set([...queue, ...protectedUrls]);
+        for (const [src, entry] of cache) {
+          if (keep.has(src)) continue;
+          URL.revokeObjectURL(entry.url);
+          bytes -= entry.size;
+          cache.delete(src);
+        }
+        if (pending && !queue.includes(pending.src)) pending.controller.abort();
+        enabled = true;
+        pump();
+      },
+      pause() {
+        enabled = false;
+        pending?.controller.abort();
+      },
+      dispose() {
+        disposed = true;
+        enabled = false;
+        pending?.controller.abort();
+        cache.forEach(entry => URL.revokeObjectURL(entry.url));
+        cache.clear();
+        queue = [];
+      }
+    };
+  }
+
   global.EventMedia = {
     loadMessageData: loadEventMessageData,
     loadMessageDataFromPath,
-    getFirstMovBlockMedia
+    getFirstMovBlockMedia,
+    createVideoPrefetcher
   };
 })(window);
