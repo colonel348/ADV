@@ -8,7 +8,7 @@
 
   { evtId: "AK-S1", evtNm: "どの状況でも歌い切る特訓をする", fadeEvt: "1", plcNm: "WEEKEND GARAGE"},
 
-  { evtId: "AK-S3", evtNm: "過酷な登山を全裸で挑ませる", fadeEvt: "2", plcNm: "登山道入口"},
+  { evtId: "AK-S3", evtNm: "過酷な登山を全裸で挑ませる", fadeEvt: "3", plcNm: "登山道入口"},
 
   { evtId: "AK-S4", evtNm: "大河の元へ向かい覚悟を見せる", fadeEvt: "2", plcNm: "空港"},
 
