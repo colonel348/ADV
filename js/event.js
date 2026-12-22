@@ -96,6 +96,7 @@ let currentSrcL = "";
 let openingSceneTransitionActive = false;
 let endingChoiceActive = false;
 let endingChoiceSuppressClickUntil = 0;
+let nextEventAtCompletion = null;
 let specialSceneTimers = [];
 
 let isAutoMode = false;
@@ -616,11 +617,32 @@ function showPlaceTitle() {
   area.classList.add("show");
 }
 
+function getNextEventAtCompletion() {
+  const currentPrefix = evtId.substring(0, 4);
+  const currentLevelText = evtId.charAt(4);
+  const currentLevel = Number(currentLevelText);
+
+  if (!currentPrefix || !/^[1-4]$/.test(currentLevelText)) {
+    return null;
+  }
+
+  return evtData
+    .filter(data =>
+      data.evtId.substring(0, 4) === currentPrefix &&
+      /^[1-4]$/.test(data.evtId.charAt(4)) &&
+      Number(data.evtId.charAt(4)) > currentLevel
+    )
+    .sort((a, b) =>
+      Number(a.evtId.charAt(4)) - Number(b.evtId.charAt(4))
+    )[0] || null;
+}
+
 function hideEndingChoices() {
   const windowElement = document.getElementById("endingChoiceWindow");
   endingChoiceActive = false;
   endingChoiceSuppressClickUntil = 0;
-  windowElement?.classList.remove("show");
+  nextEventAtCompletion = null;
+  windowElement?.classList.remove("show", "is-committing");
   windowElement?.setAttribute("aria-hidden", "true");
   windowElement?.querySelectorAll(".endingChoiceButton").forEach(button =>
     button.classList.remove("is-pressed")
@@ -636,10 +658,20 @@ function setEndingChoicesVisible(visible) {
 
 function showEndingChoices() {
   const windowElement = document.getElementById("endingChoiceWindow");
-  if (!windowElement) return;
+  const message = document.getElementById("endingChoiceMessage");
+  const confirmButton = document.getElementById("endingConfirmBtn");
+  if (!windowElement || !message || !confirmButton) return;
+
+  nextEventAtCompletion = getNextEventAtCompletion();
+  message.textContent = nextEventAtCompletion
+    ? "次の日に進みますか？"
+    : "タイトルに戻りますか？";
+  confirmButton.textContent = nextEventAtCompletion ? "進む" : "戻る";
+
   endingChoiceActive = true;
   endingChoiceSuppressClickUntil = 0;
   document.getElementById("msgArea").style.opacity = 0;
+  windowElement.classList.remove("is-committing");
   windowElement.setAttribute("aria-hidden", "false");
   requestAnimationFrame(() => windowElement.classList.add("show"));
 }
@@ -792,7 +824,7 @@ function startEventPlayback() {
     }
   );
 
-  document.getElementById("endingNextDayBtn")?.addEventListener("click", event => {
+  document.getElementById("endingCancelBtn")?.addEventListener("click", event => {
     event.stopPropagation();
     if (!endingChoiceActive) return;
     if (Date.now() < endingChoiceSuppressClickUntil) return;
@@ -800,19 +832,25 @@ function startEventPlayback() {
     endingChoiceActive = false;
     setTimeout(() => {
       hideEndingChoices();
-      startFinalVideoBlackFade(currentVideo);
+      isNextReady = true;
     }, 180);
   });
 
-  document.getElementById("endingTitleBtn")?.addEventListener("click", event => {
+  document.getElementById("endingConfirmBtn")?.addEventListener("click", event => {
     event.stopPropagation();
     if (!endingChoiceActive) return;
     if (Date.now() < endingChoiceSuppressClickUntil) return;
     event.currentTarget.classList.add("is-pressed");
     endingChoiceActive = false;
+    document.getElementById("endingChoiceWindow")?.classList.add("is-committing");
+    const shouldContinue = Boolean(nextEventAtCompletion);
     setTimeout(() => {
-      hideEndingChoices();
-      moveTitle();
+      if (shouldContinue) {
+        hideEndingChoices();
+        startFinalVideoBlackFade(currentVideo);
+        return;
+      }
+      moveTitle({ preserveEndingDialog: true });
     }, 180);
   });
 
@@ -1805,19 +1843,21 @@ function moveSelect(
 /*************************************************
  * タイトルへ戻る
  *************************************************/
-function moveTitle() {
+function moveTitle(options = {}) {
 
   if (isReturningToSelection) return;
+  const preserveEndingDialog = options.preserveEndingDialog === true;
   isReturningToSelection = true;
   isNextReady = false;
   clearTimeout(autoTimer);
   clearATextTimer();
-  hideEndingChoices();
+  if (!preserveEndingDialog) hideEndingChoices();
   setFade(true);
   document.getElementById("msgArea").style.opacity = 0;
 
   setTimeout(() => {
     if (currentVideo) currentVideo.pause();
+    if (preserveEndingDialog) hideEndingChoices();
     resetEventPlaybackForSelection();
 
     if (typeof window.returnToCharacterSelection !== "function") {

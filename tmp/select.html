@@ -194,8 +194,13 @@
       </div>
     </div>
     <div id="endingChoiceWindow" aria-hidden="true">
-      <button id="endingNextDayBtn" class="endingChoiceButton" type="button">次の日へ進む</button>
-      <button id="endingTitleBtn" class="endingChoiceButton" type="button">タイトルに戻る</button>
+      <div class="endingChoicePanel" role="dialog" aria-modal="true" aria-labelledby="endingChoiceMessage">
+        <p id="endingChoiceMessage" class="endingChoiceMessage"></p>
+        <div class="endingChoiceButtons">
+          <button id="endingCancelBtn" class="endingChoiceButton endingChoiceButton-cancel" type="button">キャンセル</button>
+          <button id="endingConfirmBtn" class="endingChoiceButton endingChoiceButton-primary" type="button">進む</button>
+        </div>
+      </div>
     </div>
   </div>
   <div id="titleArea">

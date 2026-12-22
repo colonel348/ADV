@@ -403,6 +403,12 @@ async function playRankResultAnimation(onComplete) {
   };
   overlay.addEventListener("click", rankResultTapHandler);
 
+  // 終了ダイアログから戻った直後も、透明な初期状態を一度描画してから
+  // ランク画面をフェードインさせる。
+  overlay.classList.remove("is-visible", "is-leaving");
+  void overlay.offsetWidth;
+  await new Promise(resolve => requestAnimationFrame(resolve));
+  if (!isCurrent()) return;
   overlay.classList.add("is-visible");
   await waitRankResult(500);
   if (!isCurrent()) return;

@@ -1141,42 +1141,81 @@ body.event-rank-result .eventLevelStatus {
 
 #endingChoiceWindow {
   position: absolute;
-  z-index: 14;
-  left: 50%;
-  top: 55%;
-  width: 70%;
+  z-index: 100;
+  inset: -2px;
   box-sizing: border-box;
   display: flex;
-  flex-direction: column;
-  gap: 40px;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: transparent;
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
-  transform: translate(-50%, calc(-50% + 12px));
-  transition: opacity .28s ease, transform .28s ease;
+  transition: opacity .24s ease, visibility 0s linear .24s;
 }
 
 #endingChoiceWindow.show {
   opacity: 1;
+  visibility: visible;
   pointer-events: auto;
-  transform: translate(-50%, -50%);
+  transition-delay: 0s;
+}
+
+.endingChoicePanel {
+  width: min(78%, 720px);
+  padding: clamp(28px, 5vh, 48px) clamp(28px, 5vw, 58px) clamp(24px, 4vh, 38px);
+  box-sizing: border-box;
+  border-radius: 22px;
+  background: rgba(247, 247, 252, .98);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, .28);
+  color: #414563;
+  opacity: 1;
+  transform: translateY(10px) scale(.98);
+  transition: opacity .24s ease, transform .24s ease;
+}
+
+#endingChoiceWindow.show .endingChoicePanel {
+  transform: translateY(0) scale(1);
+}
+
+#endingChoiceWindow.is-committing .endingChoicePanel {
+  opacity: 0;
+  transform: scale(.98);
+}
+
+.endingChoiceMessage {
+  margin: 0 0 clamp(26px, 5vh, 46px);
+  text-align: center;
+  font-size: clamp(18px, 5cqw, 30px);
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+.endingChoiceButtons {
+  display: flex;
+  justify-content: center;
+  gap: clamp(12px, 3cqw, 24px);
 }
 
 .endingChoiceButton {
   appearance: none;
   -webkit-appearance: none;
-  width: 100%;
-  min-height: 52px;
-  padding: clamp(11px, 3cqw, 17px) clamp(16px, 4cqw, 24px);
-  border: 0;
-  border-radius: 8px;
+  width: clamp(120px, 32cqw, 210px);
+  max-width: 210px;
+  min-width: 0;
+  flex: 1 1 120px;
+  min-height: 43px;
+  padding: 12px 24px;
+  border: 1px solid rgba(70, 74, 99, .22);
+  border-radius: 999px;
   box-sizing: border-box;
-  color: #42415d;
-  background: rgba(210, 210, 220, .9);
-  box-shadow: 0 5px 16px rgba(20, 20, 40, .28);
+  color: #3e4260;
+  box-shadow: 0 3px 8px rgba(27, 30, 50, .2);
   font-family: var(--app-font-family);
   font-size: 16px;
-  font-weight: 900;
-  line-height: 1.15;
+  font-weight: 700;
+  line-height: 1.2;
   text-align: center;
   white-space: nowrap;
   touch-action: manipulation;
@@ -1188,8 +1227,15 @@ body.event-rank-result .eventLevelStatus {
 .endingChoiceButton:active,
 .endingChoiceButton.is-pressed {
   transform: scale(.97);
-  background: rgba(225, 225, 232, .96);
-  box-shadow: 0 2px 8px rgba(20, 20, 40, .2), 0 0 16px rgba(215, 215, 235, .75);
+  filter: brightness(.96);
+}
+
+.endingChoiceButton-cancel {
+  background: #fff;
+}
+
+.endingChoiceButton-primary {
+  background: #70e1d2;
 }
 
 /* --------------------
