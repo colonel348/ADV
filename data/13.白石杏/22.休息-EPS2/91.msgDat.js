@@ -1,27 +1,25 @@
 ﻿window.msgData = [
 
+  { movId: "evt1" },
+    { msgId: "S", msgTxt: "" },
 
   { movId: "evt2" },
-    { msgId: "L", msgTxt: "てすと" },
+    { msgId: "N", msgTxt: "" },
+    { msgId: "L", msgTxt: "……っ なんか……ちょっとのぼせてきたかも……　あ……あの……もう出てもいい……よね……っ" },
 
   { movId: "evt2" },
-    { msgId: "N", msgTxt: "……っ なんか……ちょっとのぼせてきたかも……　あ……あの……もう出てもいい……よね……っ" },
     { msgId: "A", msgTxt: "っ……！？　……あっ……ちょっと、彰人……っ" },
     { msgId: "L", msgTxt: "あ……んっ、駄目だって……っ……はぁ……んぅっ……！　（変な声出ちゃう……もう、これ以上は……っ）" },
 
-  { movId: "evt2" },
-    { msgId: "A", msgTxt: "ねえ……彰人ってば……　……ん……っ！？ふ……あ……っ" },
-    { msgId: "A", msgTxt: "……む……んん……っ！……はぁ……っ……んっ……" },
+  { movId: "evt3" },
+    { msgId: "N", msgTxt: "" },
+    { msgId: "A", msgTxt: "" },
+    { msgId: "L", msgTxt: "" },
 
   { movId: "evt3" },
-    { msgId: "N", msgTxt: "……え……っ？……ちょっと、どこに連れて……　……っ！？……っぁあ……はい……って……" },
-    { msgId: "L", msgTxt: "……っ、あ……ぁッ……んッ……　っあぁん……っ、ンあっ……！" },
+    { msgId: "A", msgTxt: "" },
 
-  { movId: "evt3" },
-    { msgId: "W", msgTxt: "……ッあぁぁっ……！！……まって……っ！　……イっちゃう……イ、ッくぅぅッ……っ！！" },
-    { msgId: "L", msgTxt: "（……っ……私……イっちゃった……っ　……彰人も……こんなに溢れて……）" },
-
-  { movId: "home" },
-    { msgId: "A", msgTxt: "ねえ……あんまり見ないでよ……　なんか……二人きりだと気まずいじゃん……っ" }
+  { movId: "evt4" },
+    { msgId: "E", msgTxt: "" }
 
 ];

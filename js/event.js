@@ -25,6 +25,9 @@ function initializeEventVideoPrefetch() {
     }
     const type = getVideoType(item.msgId, index);
     if (type) eventVideoPrefetchPlan.push({ index, block, src: getMovieSrc(index, type, false) });
+    if (item.msgId === "S") {
+      eventVideoPrefetchPlan.push({ index, block, src: getMovieSrc(index, "L", false) });
+    }
   });
   [videoA, videoL1, videoL2, videoB].forEach(video => {
     // 再生中の映像が通信待ちなら、追加取得を止めて帯域を譲る。
@@ -151,17 +154,15 @@ const ACTION_SWITCH_BEFORE = 0.16;
 const ACTION_ONLY_FADE_BEFORE = 0.55;
 // A→Wと初回A→Lの白フェードは、A停止前に白で覆い切れるよう早めに開始する
 const FIRST_LOOP_FADE_SWITCH_BEFORE = 0.60;
-// iOS向けに再生準備と表示開始を分離する。先にデコードを始め、表示は0.25秒前に揃える。
+// iOS向けに再生準備と表示開始を分離する。先にデコードを始め、表示は0.15秒前に揃える。
 const LOOP_PREPARE_BEFORE = 0.5;
-const LOOP_SWITCH_BEFORE = 0.25;
-const LOOP_FADE_TIME = 250;
+const LOOP_SWITCH_BEFORE = 0.15;
+const LOOP_FADE_TIME = 150;
 // S/E背景演出。背景3秒の内訳は、0.5秒後に場所名表示、2秒表示、0.5秒待機。
 const OPENING_BACKGROUND_TIME = 3000;
 const OPENING_PLACE_SHOW_DELAY = 500;
 const OPENING_PLACE_VISIBLE_TIME = 2000;
 const OPENING_CROSS_FADE_TIME = 500;
-// S/EのL動画上でメッセージを表示する時間。
-const OPENING_LOOP_MESSAGE_TIME = 6000;
 // fade時間
 const BLACK_FADE_TIME = 750;
 // A動画終了後、Nメッセージを表示するまでの待機時間
@@ -775,6 +776,16 @@ function startEventPlayback() {
       }
 
       isNextReady = false;
+
+      const currentItem = currentData[currentIndex];
+      if (
+        currentItem?.msgId === "E" &&
+        currentVideo !== videoA
+      ) {
+        fadeOutCurrentMessage();
+        showEndingChoices();
+        return;
+      }
 
       nextStep();
 
@@ -1516,12 +1527,13 @@ function isWaitMessage() {
   const nextItem =
     currentData[getNextProgressIndex(currentIndex)];
 
-  // L動画ループ上の最後のLメッセージだけクリック待ちにする。
-  if (
-    !currentItem ||
-    currentItem.msgId !== "L" ||
-    currentVideo === videoA
-  ) {
+  // L動画ループ上の最後のL/S/Eメッセージをクリック待ちにする。
+  const isLoopTapMessage =
+    currentItem?.msgId === "L" ||
+    currentItem?.msgId === "E" ||
+    currentItem?.msgId === "S";
+
+  if (!isLoopTapMessage || currentVideo === videoA) {
     return false;
   }
 
@@ -1572,24 +1584,14 @@ function startAutoNext() {
   const currentItem =
     currentData[currentIndex];
 
-  // EはL動画上でメッセージを6秒表示して終了選択肢へ切り替える。
-  // Sは通常のAメッセージとして、A動画の終了に合わせて進行する。
+  // EはL動画上のメッセージをタップしてから終了選択肢へ切り替える。
   if (
     currentItem?.msgId === "E" &&
     currentVideo !== videoA
   ) {
-    const messageIndex = currentIndex;
     autoTimer = setTimeout(() => {
-      if (
-        currentIndex !== messageIndex ||
-        currentData[currentIndex]?.msgId !== currentItem.msgId
-      ) {
-        return;
-      }
-
-      fadeOutCurrentMessage();
-      showEndingChoices();
-    }, OPENING_LOOP_MESSAGE_TIME);
+      refreshNextIcon();
+    }, NEXT_TEXT_TIME);
     return;
   }
 
@@ -1894,22 +1896,36 @@ function setFade(show, color = null) {
 }
 
 /*************************************************
- * fadeEvtで指定された登場順のL動画か判定
+ * fadeEvtで指定されたevt内の最初のL動画か判定
  *************************************************/
 function getConfiguredWhiteFadeLIndex() {
 
   if (!Array.isArray(currentData)) return -1;
 
-  const targetOrder = Number(String(tgtEvtData?.fadeEvt || "").trim());
+  const fadeEvt = String(tgtEvtData?.fadeEvt || "").trim().toUpperCase();
+  const targetEvtNumber =
+    fadeEvt === "B"
+      ? 2
+      : fadeEvt === "A"
+        ? 3
+        : Number(fadeEvt);
 
-  if (!Number.isInteger(targetOrder) || targetOrder < 1) return -1;
+  if (!Number.isInteger(targetEvtNumber) || targetEvtNumber < 1) return -1;
 
-  let loopOrder = 0;
+  const targetMovId = `evt${targetEvtNumber}`;
+  let currentMovId = "";
 
   for (let index = 0; index < currentData.length; index++) {
-    if (currentData[index]?.msgId !== "L") continue;
-    loopOrder++;
-    if (loopOrder === targetOrder) return index;
+    const item = currentData[index];
+
+    if (item?.movId) {
+      currentMovId = String(item.movId).trim().toLowerCase();
+      continue;
+    }
+
+    if (currentMovId === targetMovId && item?.msgId === "L") {
+      return index;
+    }
   }
 
   return -1;
@@ -2098,10 +2114,53 @@ function runAfterVideoFrame(video, callback) {
   }
 }
 
+function prepareOpeningMainVideo(msgId, messageIndex) {
+  if (msgId !== "S") return Promise.resolve(null);
+
+  const srcA = getMovieSrc(messageIndex, "A");
+  const srcL = getMovieSrc(messageIndex, "L");
+
+  return new Promise(resolve => {
+    let settled = false;
+    const finish = result => {
+      if (settled) return;
+      settled = true;
+      videoA.removeEventListener("loadedmetadata", handleLoaded);
+      videoA.removeEventListener("error", handleError);
+      resolve(result);
+    };
+    const handleLoaded = () => finish({ type: "A", src: srcA });
+    const handleError = () => {
+      videoA.pause();
+      videoA.removeAttribute("src");
+      delete videoA.dataset.actionSrc;
+      videoA.load();
+      finish({ type: "L", src: srcL });
+    };
+
+    if (
+      videoA.dataset.actionSrc === srcA &&
+      videoA.readyState >= HTMLMediaElement.HAVE_METADATA
+    ) {
+      finish({ type: "A", src: srcA });
+      return;
+    }
+
+    videoA.pause();
+    videoA.dataset.actionSrc = srcA;
+    videoA.src = srcA;
+    videoA.preload = "auto";
+    videoA.addEventListener("loadedmetadata", handleLoaded, { once: true });
+    videoA.addEventListener("error", handleError, { once: true });
+    videoA.load();
+  });
+}
+
 function playOpeningScene(movItem, messageIndex) {
   isBusy = true;
   clearSpecialSceneTimers();
   const msgId = currentData?.[messageIndex]?.msgId;
+  const openingMainVideo = prepareOpeningMainVideo(msgId, messageIndex);
 
   // Eは直前のL動画から始まるため、黒フェードを解除する前に
   // 両方のL動画レイヤーを停止・非表示にして残像を防ぐ。
@@ -2125,10 +2184,18 @@ function playOpeningScene(movItem, messageIndex) {
           hidePlaceTitle,
           OPENING_PLACE_SHOW_DELAY + OPENING_PLACE_VISIBLE_TIME
         );
-        scheduleSpecialScene(() => {
+        scheduleSpecialScene(async () => {
+          if (currentData?.[messageIndex]?.msgId !== msgId) return;
+          const mainVideo = await openingMainVideo;
           if (currentData?.[messageIndex]?.msgId !== msgId) return;
           openingSceneTransitionActive = true;
-          playMovie(movItem, messageIndex);
+          if (mainVideo?.type === "L") {
+            moviePattern = "L";
+            currentSrcL = mainVideo.src;
+            playOpeningLoopMovie(mainVideo.src);
+          } else {
+            playMovie(movItem, messageIndex);
+          }
         }, OPENING_BACKGROUND_TIME);
       });
     })
