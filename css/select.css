@@ -160,6 +160,7 @@ button { font: inherit; }
 }
 
 #viewport[data-screen="mode"] #backBtn,
+#viewport[data-screen="starrail"] #backBtn,
 #viewport[data-screen="event"] #backBtn {
   opacity: 1;
   visibility: visible;
@@ -196,12 +197,321 @@ body.event-start-leaving #previewEventName {
   content: none;
 }
 
+#viewport[data-screen="world"] #worldStage,
 #viewport[data-screen="character"] #characterStage,
-#viewport[data-screen="mode"] #modeStage {
+#viewport[data-screen="mode"] #modeStage,
+#viewport[data-screen="starrail"] #starrailStage {
   opacity: 1;
   visibility: visible;
   pointer-events: auto;
   transition-delay: 0s;
+}
+
+/* ス①：ホタルの会話とイベント選択を同じ画面で行う */
+#starrailStage {
+  box-sizing: border-box;
+  display: block;
+  color: #fff;
+  pointer-events: none;
+}
+
+/* ス①でもス②と同じメッセージDOMを使用する。 */
+body.starrail-selection-screen #viewport #msgArea {
+  left: 0;
+  right: 0;
+  font-size: var(--event-message-font-size);
+}
+
+body.starrail-selection-screen #viewport #msgText {
+  margin-left: 0;
+  font-size: var(--event-message-font-size);
+}
+
+body.starrail-selection-screen #viewport #chrName {
+  font-size: var(--event-character-font-size);
+}
+
+#starrailChoices {
+  position: absolute;
+  right: max(6px, env(safe-area-inset-right));
+  bottom: 198px;
+  width: min(59%, 275px);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  opacity: 0;
+  transform: translateX(18px);
+  transition: opacity .3s ease, transform .3s ease;
+  pointer-events: none;
+}
+
+#starrailChoices.show {
+  opacity: 1;
+  transform: translateX(0);
+  pointer-events: auto;
+}
+
+.starrailChoice {
+  position: relative;
+  min-height: 44px;
+  padding: 7px 10px 7px 54px;
+  overflow: hidden;
+  border: 0;
+  border-radius: 9px 0 0 1px;
+  color: rgba(242, 242, 242, .96);
+  background: linear-gradient(
+    90deg,
+    rgba(31, 31, 36, .68) 0%,
+    rgba(39, 39, 44, .58) 58%,
+    rgba(39, 39, 44, .24) 82%,
+    rgba(39, 39, 44, .04) 100%
+  );
+  box-shadow: none;
+  font: inherit;
+  font-size: var(--event-message-font-size);
+  font-weight: 500;
+  line-height: 1.35;
+  letter-spacing: .02em;
+  text-align: left;
+  cursor: pointer;
+  transition: background .16s ease, border-color .16s ease, transform .16s ease;
+}
+
+.starrailChoice::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: linear-gradient(90deg, #b89a54, rgba(184,154,84,.44) 58%, transparent 100%);
+}
+
+.starrailChoice::after {
+  content: "";
+  position: absolute;
+  left: 46px;
+  top: 7px;
+  bottom: 7px;
+  width: 1px;
+  background: rgba(255, 255, 255, .2);
+}
+
+.starrailChoiceIcon {
+  position: absolute;
+  left: 6px;
+  top: 50%;
+  width: 36px;
+  height: 36px;
+  object-fit: contain;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.starrailChoiceLabel {
+  position: relative;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.starrailChoice:active,
+.starrailChoice.is-pressed {
+  overflow: visible;
+  background:
+    linear-gradient(180deg, rgba(196, 159, 74, .28), transparent 48%),
+    linear-gradient(90deg, rgba(53, 48, 39, .82), rgba(52, 48, 40, .52) 72%, rgba(52, 48, 40, .08));
+  box-shadow:
+    inset 0 0 0 1px rgba(215, 181, 98, .92),
+    0 0 9px rgba(188, 149, 63, .2);
+  transform: translateX(1px);
+}
+
+.starrailChoice:active .starrailChoiceLabel::before,
+.starrailChoice.is-pressed .starrailChoiceLabel::before {
+  content: "";
+  position: absolute;
+  left: -60px;
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #e0bd65;
+  box-shadow: 0 0 5px rgba(224, 189, 101, .85);
+  transform: translateY(-50%);
+}
+
+/* ス②：ホタル名の縁取りは従来より細く、わずかに黒寄りへ。 */
+body[data-selection-host="event"].event-playback #chrName.chrName-hs {
+  -webkit-text-stroke: 3px rgb(64, 64, 76);
+  text-stroke: 3px rgb(64, 64, 76);
+}
+
+body.starrail-selection-screen #viewport #chrName.chrName-hs {
+  -webkit-text-stroke: 3px rgb(64, 64, 76);
+  text-stroke: 3px rgb(64, 64, 76);
+}
+
+#viewport[data-screen="starrail"] #bgImg {
+  opacity: 0 !important;
+}
+
+body.starrail-selection-screen #eventLevelStatus {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* ⓪の前に表示する作品選択。各作品の色調を混ぜず、上下2枚で入口を分ける。 */
+#worldStage {
+  box-sizing: border-box;
+  padding:
+    max(28px, calc(env(safe-area-inset-top) + 16px))
+    clamp(18px, 4.5cqw, 34px)
+    max(26px, calc(env(safe-area-inset-bottom) + 14px));
+  display: flex;
+  flex-direction: column;
+  gap: clamp(16px, 3.2cqw, 26px);
+  color: #fff;
+  background:
+    radial-gradient(circle at 78% 8%, rgba(89,231,220,.12), transparent 31%),
+    radial-gradient(circle at 14% 92%, rgba(255,82,151,.11), transparent 34%),
+    linear-gradient(180deg, #090d19, #111326 52%, #171326);
+}
+
+.worldSelectHeader {
+  position: relative;
+  z-index: 2;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 0 clamp(3px, 1cqw, 8px);
+}
+
+.worldSelectEyebrow {
+  color: rgba(255,255,255,.62);
+  font-size: clamp(11px, 2.5cqw, 15px);
+  font-weight: 700;
+  letter-spacing: .2em;
+}
+
+.worldSelectTitle {
+  font-size: clamp(19px, 4.7cqw, 28px);
+  font-weight: 800;
+  letter-spacing: .06em;
+}
+
+.worldCards {
+  min-height: 0;
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-rows: auto auto;
+  align-content: center;
+  gap: clamp(32px, 7.2cqw, 56px);
+}
+
+.worldCard {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  aspect-ratio: 5 / 3;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  color: #fff;
+  text-align: left;
+  border: 1px solid rgba(255,255,255,.2);
+  outline: 0;
+  border-radius: clamp(15px, 3.6cqw, 24px);
+  background: #171d2d;
+  box-shadow: 0 13px 30px rgba(0,0,0,.3);
+  cursor: pointer;
+  touch-action: manipulation;
+  transform: translateZ(0) scale(1);
+  transition: transform .18s ease, filter .18s ease, border-color .18s ease;
+}
+
+.worldCard::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 7;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(circle at 72% 54%, rgba(255,255,255,.22), transparent 54%);
+  transition: opacity .18s ease;
+}
+
+.worldCard:active {
+  transform: translateZ(0) scale(.985);
+  filter: brightness(1.1);
+}
+
+.worldCard:active::after { opacity: 1; }
+
+.worldCardArt,
+.worldCardShade {
+  position: absolute;
+  inset: 0;
+}
+
+.worldCardArt img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  pointer-events: none;
+}
+
+.worldCard-starrail .worldCardArt img {
+  object-position: center;
+}
+
+.worldCardShade {
+  z-index: 2;
+  background: linear-gradient(0deg, rgba(4,8,18,.5), transparent 32%);
+}
+
+.worldCard-pjsekai { background: #293047; }
+
+.worldCard-pjsekai .worldCardArt img {
+  object-position: center;
+}
+
+.worldCardEnter {
+  position: absolute;
+  right: clamp(18px, 4.4cqw, 32px);
+  bottom: clamp(16px, 3.6cqw, 26px);
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: clamp(10px, 2.5cqw, 14px);
+  font-weight: 800;
+  letter-spacing: .15em;
+}
+
+.worldCardEnter i {
+  width: 9px;
+  height: 9px;
+  border: solid currentColor;
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+}
+
+#viewport[data-world="starrail"] .characterCursor {
+  display: none;
+}
+
+/* 暗転中に作品選択を即時破棄し、キャラ画面とのクロスフェードによる再露出を防ぐ。 */
+#viewport[data-screen="character"] #worldStage,
+#viewport[data-screen="mode"] #worldStage {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  transition: none !important;
 }
 
 /* ②のボタンは③の表示より先に消す */
@@ -1021,6 +1331,13 @@ body[data-selection-host="event"] #eventLevelStatus.eventLevelStatus {
 
 /* 統合後も旧selectのキャラクター選択画面ではランクを表示しない。 */
 body[data-selection-host="event"].character-selection-screen #eventLevelStatus.eventLevelStatus {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: none;
+}
+
+body[data-selection-host="event"].world-selection-screen #eventLevelStatus.eventLevelStatus {
   opacity: 0;
   visibility: hidden;
   pointer-events: none;

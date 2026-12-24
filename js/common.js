@@ -9,6 +9,29 @@ var modeKbn;
 var tgtEvtData;
 var debugMovId;
 var lvKbn;
+var evtData = [];
+var evtDataByChr = window.evtDataByChr || {};
+window.evtDataByChr = evtDataByChr;
+
+function setActiveEventData(targetChrId) {
+    var targetData = evtDataByChr[String(targetChrId || "").toUpperCase()];
+    evtData = Array.isArray(targetData) ? targetData : [];
+    return evtData;
+}
+
+function setActiveEventDataFromLocation() {
+    var params = new URLSearchParams(window.location.search);
+    var candidates = [
+        String(params.get('evtId') || '').substring(0, 2),
+        String(params.get('befEvtId') || '').substring(0, 2),
+        String(params.get('chrId') || '').substring(0, 2),
+        'AK'
+    ];
+    var targetChrId = candidates.find(function (id) {
+        return Array.isArray(evtDataByChr[id]);
+    });
+    return setActiveEventData(targetChrId);
+}
 
 //---------------
 // パラメタ設定
@@ -48,6 +71,7 @@ function setParam() {
 
     modeKbn = evtId.substring(3, 4);
 
+    setActiveEventData(chrId);
     tgtEvtData = evtData.find(evt => evt.evtId === evtId);
 
 }

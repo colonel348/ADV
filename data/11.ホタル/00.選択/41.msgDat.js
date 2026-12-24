@@ -1,6 +1,6 @@
 ﻿window.msgData = [
 
-  { movId: "home" },
-    { msgId: "A", msgTxt: "えへへ、誘ってくれてすごく嬉しいな　今日は穹があたしを案内してくれるのかな？" }
+  { movId: "evt1" },
+    { msgId: "L", msgTxt: "えへへ、誘ってくれてすごく嬉しいな　今日は穹があたしを案内してくれるのかな？" , selEvtId: "FF-S1,FF-S2"}
 
 ];

@@ -815,6 +815,10 @@ function startEventPlayback() {
         currentVideo !== videoA
       ) {
         fadeOutCurrentMessage();
+        if (chrId === "FF") {
+          startFinalVideoBlackFade(currentVideo);
+          return;
+        }
         showEndingChoices();
         return;
       }

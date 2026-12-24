@@ -97,7 +97,8 @@ window.visualViewport?.addEventListener(
 let cardList, bgImg, bgFade, fade, decideBtn;
 let levelSelector, levelValue;
 let selectVideo1, selectVideo2, selectPreloadVideo, activeSelectVideo, standbySelectVideo;
-let screen = "character";
+let screen = "world";
+let selectedWorld = "";
 let selectedLevel = 1;
 let selectedMode = "";
 let initialEvtId = "";
@@ -134,6 +135,8 @@ let modeSelectionTimer = null;
 let modeSelectionPending = false;
 let modeHomeLoadSequence = 0;
 let deferredSelectionIntroStart = null;
+let starrailTypingTimer = null;
+let starrailLoadSequence = 0;
 const SELECTION_PRESS_DELAY = 220;
 const PREVIEW_PLACE_DISPLAY_TIME = 1500;
 const PREVIEW_PLACE_FADE_TIME = 350;
@@ -144,6 +147,7 @@ const SELECTION_LOOP_PREPARE_BEFORE = 0.5;
 const SELECTION_LOOP_SWITCH_BEFORE = 0.25;
 const SELECTION_LOOP_FADE_TIME = 250;
 const chrList = ["FF", "AK", "SA"];
+const pjsekaiChrList = ["AK", "SA"];
 let chrIdx = 1;
 let filteredEvtData = [];
 
@@ -496,16 +500,13 @@ function runRankResultPresentation(displayReady) {
 function readSelectionParams() {
   const params = new URLSearchParams(location.search);
   const isEventSelectionHost = document.body.dataset.selectionHost === "event";
-  // 統合後も、画面指定のないselect.htmlは旧selectと同じキャラクター選択から始める。
+  // 画面指定がなければ作品選択から始める。
   // イベント終了後など①へ直接戻す箇所だけ、明示的にscreen=modeを付与する。
-  const requestedScreen = (params.get("screen") || "character").trim();
+  const requestedScreen = (params.get("screen") || "world").trim();
   const requestedEvtId = (params.get("evtId") || "").trim();
   befEvtId = (params.get("befEvtId") || "").trim();
   const requestedChrId = (params.get("chrId") || "AK").trim();
   const requestedLevel = Number(params.get("level"));
-  const requestedEvent = evtData.find(evt => evt.evtId === requestedEvtId);
-  const previousEvent = evtData.find(evt => evt.evtId === befEvtId);
-  initialEvtId = requestedEvent ? requestedEvent.evtId : "";
 
   autoFlg = params.get("autoFlg") || "0";
   lvKbn = normalizeLvKbn(params.get("LvKbn"));
@@ -517,9 +518,18 @@ function readSelectionParams() {
     cleanUrl.searchParams.delete("rankUpFrom");
     history.replaceState(null, "", cleanUrl.href);
   }
-  chrId = chrList.includes(requestedChrId) ? requestedChrId : "AK";
-  if (requestedEvent) chrId = requestedEvent.evtId.substring(0, 2);
-  else if (previousEvent) chrId = previousEvent.evtId.substring(0, 2);
+  const requestedEventChrId = requestedEvtId.substring(0, 2);
+  const previousEventChrId = befEvtId.substring(0, 2);
+  chrId = chrList.includes(requestedEventChrId)
+    ? requestedEventChrId
+    : (chrList.includes(previousEventChrId)
+      ? previousEventChrId
+      : (chrList.includes(requestedChrId) ? requestedChrId : "AK"));
+  setActiveEventData(chrId);
+  const requestedEvent = evtData.find(evt => evt.evtId === requestedEvtId);
+  const previousEvent = evtData.find(evt => evt.evtId === befEvtId);
+  initialEvtId = requestedEvent ? requestedEvent.evtId : "";
+  selectedWorld = chrId === "FF" ? "starrail" : "pjsekai";
 
   if (requestedEvent) {
     selectedLevel = Number(requestedEvent.evtId.charAt(4)) || 1;
@@ -527,17 +537,292 @@ function readSelectionParams() {
     screen = "event";
   } else if (previousEvent) {
     previousEventLevel = Number(previousEvent.evtId.charAt(4)) || 0;
-    screen = isEventSelectionHost ? "mode" : "character";
+    if (requestedScreen === "starrail" && chrId === "FF") {
+      screen = "starrail";
+    } else if (requestedScreen === "character" && chrId !== "FF") {
+      screen = "character";
+    } else {
+      screen = isEventSelectionHost ? "mode" : "character";
+    }
   } else if (requestedScreen === "mode") {
     // event画面の更新・履歴復元・再訪時は、前回イベントによる絞り込みをせず②へ戻す。
     previousEventLevel = 0;
     screen = "mode";
+  } else if (requestedScreen === "starrail") {
+    chrId = "FF";
+    selectedWorld = "starrail";
+    setActiveEventData(chrId);
+    screen = "starrail";
+  } else if (requestedScreen === "character") {
+    screen = "character";
+  } else {
+    screen = "world";
+    selectedWorld = "";
   }
 
   evtId = "";
   evtIdx = -1;
   tgtEvtData = null;
   chrIdx = chrList.indexOf(chrId);
+}
+
+function getSelectableCharacters() {
+  if (selectedWorld === "starrail") return ["FF"];
+  if (selectedWorld === "pjsekai") return pjsekaiChrList;
+  return chrList;
+}
+
+function showWorldSelection(onReady = null) {
+  stopSelectionVideos();
+  bgImg.style.opacity = 0;
+  document.getElementById("viewport").dataset.world = "";
+  if (onReady) requestAnimationFrame(onReady);
+}
+
+function selectWorld(world) {
+  if (screen !== "world" || isDeciding) return;
+  selectedWorld = world === "starrail" ? "starrail" : "pjsekai";
+  chrId = selectedWorld === "starrail" ? "FF" : "AK";
+  setActiveEventData(chrId);
+  chrIdx = getSelectableCharacters().indexOf(chrId);
+  lvKbn = "";
+  document.getElementById("viewport").dataset.world = selectedWorld;
+  // スタレはホタル単独の専用ホーム、プロセカはキャラクター選択へ進む。
+  setScreen(selectedWorld === "starrail" ? "starrail" : "character", true);
+}
+
+function getStarrailSelectionVideoSequence() {
+  const basePath = getChrDir("FF") + "/00.選択/";
+  return {
+    intro: basePath + "11.evt-A.mp4",
+    loop: basePath + "12.evt-L.mp4"
+  };
+}
+
+function getStarrailSelectionMessage(data) {
+  if (!Array.isArray(data)) return null;
+  const movIndex = data.findIndex(item => item?.movId === "evt1");
+  if (movIndex < 0) return null;
+
+  let fallback = null;
+  for (let index = movIndex + 1; index < data.length; index++) {
+    const item = data[index];
+    if (item && Object.prototype.hasOwnProperty.call(item, "movId")) break;
+    if (!item || !Object.prototype.hasOwnProperty.call(item, "msgTxt")) continue;
+    if (item.msgId === "L") return item;
+    if (!fallback && item.msgId === "A") fallback = item;
+  }
+  return fallback;
+}
+
+function stopStarrailTyping() {
+  clearTimeout(starrailTypingTimer);
+  starrailTypingTimer = null;
+}
+
+function hideStarrailSelectionUi() {
+  starrailLoadSequence++;
+  stopStarrailTyping();
+  document.getElementById("starrailChoices")?.classList.remove("show");
+  restoreSharedEventMessageArea();
+}
+
+function attachSharedEventMessageToStarrail() {
+  const stage = document.getElementById("starrailStage");
+  const messageArea = document.getElementById("msgArea");
+  const characterName = document.getElementById("chrName");
+  const messageBody = document.getElementById("msgBody");
+  const nextIcon = document.getElementById("nextIcon");
+  if (!stage || !messageArea || !characterName || !messageBody || !nextIcon) return null;
+
+  stage.appendChild(messageArea);
+  messageArea.classList.remove("msg-hidden", "msgArea-ps");
+  messageArea.classList.add("msgArea-hs");
+  messageArea.style.opacity = 0;
+  messageArea.style.transform = "";
+  characterName.classList.remove("chrName-ps", "msg-fade");
+  characterName.classList.add("chrName-hs");
+  characterName.textContent = characterNames.FF;
+  messageBody.classList.remove("msg-fade");
+  messageBody.innerHTML = "";
+  nextIcon.classList.remove("show", "auto", "msg-fade");
+  nextIcon.innerHTML = "";
+  return messageArea;
+}
+
+function restoreSharedEventMessageArea() {
+  const app = document.getElementById("app");
+  const messageArea = document.getElementById("msgArea");
+  const endingWindow = document.getElementById("endingChoiceWindow");
+  if (!app || !messageArea || messageArea.parentElement === app) return;
+  if (endingWindow?.parentElement === app) app.insertBefore(messageArea, endingWindow);
+  else app.appendChild(messageArea);
+  messageArea.style.opacity = 0;
+}
+
+function buildStarrailChoices(selEvtId) {
+  const choices = document.getElementById("starrailChoices");
+  if (!choices) return;
+  choices.innerHTML = "";
+
+  String(selEvtId || "")
+    .split(",")
+    .map(value => value.trim())
+    .filter(Boolean)
+    .forEach(targetEventId => {
+      const eventData = evtData.find(item => item.evtId === targetEventId);
+      if (!eventData) return;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "starrailChoice";
+      const icon = document.createElement("img");
+      icon.className = "starrailChoiceIcon";
+      icon.src = "../img/starrail-message-icon.png";
+      icon.alt = "";
+      icon.setAttribute("aria-hidden", "true");
+      const label = document.createElement("span");
+      label.className = "starrailChoiceLabel";
+      label.textContent = eventData.evtNm || targetEventId;
+      button.append(icon, label);
+      button.setAttribute("role", "menuitem");
+      button.addEventListener("click", clickEvent => {
+        clickEvent.stopPropagation();
+        startStarrailEvent(eventData, button);
+      });
+      choices.appendChild(button);
+    });
+}
+
+function typeStarrailMessage(message, onComplete) {
+  const textElement = document.getElementById("msgBody");
+  if (!textElement) return;
+  stopStarrailTyping();
+  const formattedMessage = typeof window.formatMessagePunctuationSpacing === "function"
+    ? window.formatMessagePunctuationSpacing(message)
+    : String(message || "");
+  const characters = Array.from(formattedMessage);
+  const characterElements = [];
+  textElement.innerHTML = "";
+
+  // ス②と同じく全文の幅を先に確保し、透明な文字を順に表示する。
+  // 中央揃えでも文字送りのたびに表示位置が動かない。
+  characters.forEach(character => {
+    if (character === "\u3000") {
+      const lineBreak = document.createElement("br");
+      textElement.appendChild(lineBreak);
+      characterElements.push(lineBreak);
+      return;
+    }
+    const span = document.createElement("span");
+    span.className = "char";
+    span.style.opacity = 0;
+    span.textContent = character;
+    textElement.appendChild(span);
+    characterElements.push(span);
+  });
+
+  let index = 0;
+
+  const typeNext = () => {
+    if (screen !== "starrail") return;
+    if (index >= characterElements.length) {
+      if (onComplete) onComplete();
+      return;
+    }
+    const element = characterElements[index];
+    if (element.tagName !== "BR") element.style.opacity = 1;
+    const character = characters[index++];
+    const wait = character === "。" ? 40 : (character === "\u3000" ? 60 : 10);
+    starrailTypingTimer = setTimeout(typeNext, wait);
+  };
+  typeNext();
+}
+
+async function showStarrailSelection(onReady = null) {
+  const sequence = ++starrailLoadSequence;
+  const choices = document.getElementById("starrailChoices");
+  const messagePanel = attachSharedEventMessageToStarrail();
+  let messageItem = null;
+  let messageLoaded = false;
+  let videoVisible = false;
+  let messageStarted = false;
+  stopStarrailTyping();
+  choices?.classList.remove("show");
+  setActiveEventData("FF");
+  bgImg.style.opacity = 0;
+
+  const startMessageWhenReady = () => {
+    if (
+      messageStarted ||
+      !messageLoaded ||
+      !videoVisible ||
+      screen !== "starrail" ||
+      sequence !== starrailLoadSequence
+    ) {
+      return;
+    }
+
+    messageStarted = true;
+    buildStarrailChoices(messageItem?.selEvtId);
+    if (messagePanel) messagePanel.style.opacity = 1;
+    typeStarrailMessage(messageItem?.msgTxt || "-", () => {
+      if (screen !== "starrail" || sequence !== starrailLoadSequence) return;
+      setTimeout(() => {
+        if (screen === "starrail" && sequence === starrailLoadSequence) {
+          choices?.classList.add("show");
+        }
+      }, 750);
+    });
+  };
+
+  // L動画の最初のフレームを表示して暗転を解除してから文字送りを始める。
+  playSelectionLoop(getStarrailSelectionVideoSequence().loop, () => {
+    if (screen !== "starrail" || sequence !== starrailLoadSequence) return;
+    if (onReady) onReady();
+    setTimeout(() => {
+      if (screen !== "starrail" || sequence !== starrailLoadSequence) return;
+      videoVisible = true;
+      startMessageWhenReady();
+    }, 350);
+  });
+
+  try {
+    const data = await EventMedia.loadMessageDataFromPath(getSelectionMsgDataPath("FF"));
+    messageItem = getStarrailSelectionMessage(data);
+  } catch (error) {
+    messageItem = null;
+  }
+  if (screen !== "starrail" || sequence !== starrailLoadSequence) return;
+  messageLoaded = true;
+  startMessageWhenReady();
+}
+
+function startStarrailEvent(eventData, button) {
+  if (isDeciding || screen !== "starrail" || !eventData) return;
+  if (typeof window.startEmbeddedEventPlayback !== "function") return;
+  isDeciding = true;
+  tgtEvtData = eventData;
+  button?.classList.add("is-pressed");
+  const choices = document.getElementById("starrailChoices");
+  choices?.querySelectorAll("button").forEach(choice => {
+    choice.disabled = true;
+  });
+  setTimeout(() => choices?.classList.remove("show"), 260);
+  preloadSelectedEventPlayback(eventData);
+
+  setTimeout(() => fade.classList.add("show"), 360);
+  setTimeout(() => {
+    document.body.classList.add("event-start-leaving", "event-rank-hidden");
+    stopStarrailTyping();
+    stopSelectionVideos();
+    restoreSharedEventMessageArea();
+    window.startEmbeddedEventPlayback(
+      eventData.evtId,
+      autoFlg,
+      getPreviewLvKbn(eventData),
+      normalizeLvKbn(lvKbn)
+    );
+  }, 780);
 }
 
 function getCharacterLoopPath() {
@@ -679,8 +964,13 @@ function animateCharacterCursor(step) {
 
 function changeCharacter(step) {
   animateCharacterCursor(step);
-  chrIdx = (chrIdx + step + chrList.length) % chrList.length;
-  chrId = chrList[chrIdx];
+  const selectableCharacters = getSelectableCharacters();
+  if (selectableCharacters.length < 2) return;
+  chrIdx = selectableCharacters.indexOf(chrId);
+  if (chrIdx < 0) chrIdx = 0;
+  chrIdx = (chrIdx + step + selectableCharacters.length) % selectableCharacters.length;
+  chrId = selectableCharacters[chrIdx];
+  setActiveEventData(chrId);
   lvKbn = "";
   showCharacter(true, step < 0 ? "right" : "left");
 
@@ -778,15 +1068,25 @@ function setScreen(nextScreen, delayed = false, initialReady = null) {
   }
 
   const apply = (onReady = null) => {
+    if (nextScreen !== "starrail") hideStarrailSelectionUi();
     screen = nextScreen;
     viewport.dataset.screen = screen;
+    viewport.dataset.world = screen === "world" ? "" : selectedWorld;
+    document.body.classList.toggle("world-selection-screen", screen === "world");
     document.body.classList.toggle("character-selection-screen", screen === "character");
-    if (screen === "character") {
+    document.body.classList.toggle("starrail-selection-screen", screen === "starrail");
+    if (screen === "world") {
+      showWorldSelection(onReady);
+    } else if (screen === "character") {
       showCharacter();
       preloadCharacterLoopVideo();
       if (onReady) onReady();
     } else if (screen === "mode") {
       showModeSelection(onReady);
+    } else if (screen === "starrail") {
+      selectedWorld = "starrail";
+      chrId = "FF";
+      showStarrailSelection(onReady);
     } else if (screen === "event") {
       showEventSelection(true, onReady);
     }
@@ -839,8 +1139,12 @@ function confirmCharacter() {
     }, 650);
     return;
   }
-  befEvtId = "";
-  previousEventLevel = 0;
+  // イベント完了後に同じキャラクターを選び直した場合は進行位置を維持する。
+  // 別キャラクターへ切り替えた場合だけ、前キャラクターの進行位置を破棄する。
+  if (befEvtId.substring(0, 2) !== chrId) {
+    befEvtId = "";
+    previousEventLevel = 0;
+  }
   selectedMode = "";
   evtIdx = -1;
   tgtEvtData = null;
@@ -1769,7 +2073,9 @@ function goBackSelection() {
   if (screen === "event") {
     setScreen("mode", true);
   } else if (screen === "mode") {
-    setScreen("character", true);
+    setScreen(selectedWorld === "starrail" ? "world" : "character", true);
+  } else if (screen === "starrail") {
+    setScreen("world", true);
   }
 }
 
@@ -1862,6 +2168,12 @@ function bindInteractions() {
     }
   }, { passive: true });
   document.getElementById("characterStage").addEventListener("click", confirmCharacter);
+  document.querySelectorAll(".worldCard").forEach(button => {
+    button.addEventListener("click", event => {
+      event.stopPropagation();
+      selectWorld(button.dataset.world);
+    });
+  });
   document.querySelectorAll(".characterCursor").forEach(cursor => {
     cursor.addEventListener("click", event => {
       event.stopPropagation();
@@ -1928,6 +2240,7 @@ function initializeCharacterSelection() {
   const params = new URLSearchParams(location.search);
   const requestedChrId = (params.get("chrId") || "AK").trim();
   chrId = chrList.includes(requestedChrId) ? requestedChrId : "AK";
+  setActiveEventData(chrId);
   chrIdx = chrList.indexOf(chrId);
   autoFlg = params.get("autoFlg") || "0";
   lvKbn = normalizeLvKbn(params.get("LvKbn"));
@@ -1964,6 +2277,7 @@ window.returnToCharacterSelection = function () {
   modeSelectionPending = false;
   suppressCharacterClick = false;
   suppressEventCardClick = false;
+  selectedWorld = "";
   chrIdx = Math.max(0, chrList.indexOf(chrId));
 
   clearTimeout(screenTransitionTimer);
@@ -2007,11 +2321,11 @@ window.returnToCharacterSelection = function () {
 
   const nextUrl = new URL(location.href);
   nextUrl.search = "";
-  nextUrl.searchParams.set("chrId", chrId);
+  nextUrl.searchParams.set("screen", "world");
   history.replaceState(null, "", nextUrl.href);
 
   viewport.style.opacity = 1;
-  setScreen("character", false, () => {
+  setScreen("world", false, () => {
     requestAnimationFrame(() => {
       document.getElementById("fade")?.classList.remove("show", "fade-white");
     });
@@ -2022,7 +2336,9 @@ window.returnFromEmbeddedEventPlayback = function (options = {}) {
   const viewport = document.getElementById("viewport");
   const completedEventId = String(options.befEvtId || "");
   const completedEvent = evtData.find(evt => evt.evtId === completedEventId);
-  const hasRankResult = options.rankResultFrom !== undefined;
+  const isStarrailEvent = completedEventId.substring(0, 2) === "FF";
+  const hasRankResult = !isStarrailEvent && options.rankResultFrom !== undefined;
+  const returnScreen = isStarrailEvent ? "starrail" : "character";
 
   befEvtId = completedEventId;
   previousEventLevel = completedEvent ? Number(completedEvent.evtId.charAt(4)) || 0 : 0;
@@ -2067,23 +2383,23 @@ window.returnFromEmbeddedEventPlayback = function (options = {}) {
   const nextUrl = new URL(location.href);
   nextUrl.search = "";
   nextUrl.searchParams.set("chrId", chrId);
-  nextUrl.searchParams.set("screen", "mode");
+  nextUrl.searchParams.set("screen", returnScreen);
   nextUrl.searchParams.set("autoFlg", autoFlg);
   nextUrl.searchParams.set("LvKbn", lvKbn);
   if (completedEventId) nextUrl.searchParams.set("befEvtId", completedEventId);
   history.replaceState(null, "", nextUrl.href);
 
-  let modeReadyResolve;
-  const modeReady = new Promise(resolve => { modeReadyResolve = resolve; });
-  setScreen("mode", false, modeReadyResolve);
+  let returnReadyResolve;
+  const returnReady = new Promise(resolve => { returnReadyResolve = resolve; });
+  setScreen(returnScreen, false, returnReadyResolve);
 
   if (hasRankResult) {
     prepareRankResultAnimation();
-    runRankResultPresentation(modeReady);
+    runRankResultPresentation(returnReady);
     return;
   }
 
-  modeReady.then(() => {
+  returnReady.then(() => {
     viewport.style.opacity = 1;
     fade.classList.remove("show");
   });
