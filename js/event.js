@@ -1097,7 +1097,9 @@ async function init() {
     tgtEvtData = embeddedPlaybackParams.eventData || evtData.find(data => data.evtId === evtId);
   }
 
-  currentData = getPlayableEventData(await loadEvent());
+  currentData = EventMedia.expandDividedActionMessages(
+    getPlayableEventData(await loadEvent())
+  );
 
   if (!currentData || currentData.length === 0) {
     alert("データなし");

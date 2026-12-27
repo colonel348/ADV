@@ -9,6 +9,39 @@
     return data.map(item => ({ ...item }));
   }
 
+  function expandDividedActionMessages(data) {
+    if (!Array.isArray(data)) return data;
+
+    return data.flatMap(item => {
+      const dividerNo = Number.parseInt(String(item?.msgDiv || ""), 10);
+      if (
+        item?.msgId !== "A" ||
+        ![1, 2].includes(dividerNo) ||
+        !Object.prototype.hasOwnProperty.call(item, "msgTxt")
+      ) {
+        return [item];
+      }
+
+      const text = String(item.msgTxt || "");
+      let dividerIndex = -1;
+      for (let count = 0; count < dividerNo; count++) {
+        dividerIndex = text.indexOf("　", dividerIndex + 1);
+        if (dividerIndex < 0) return [item];
+      }
+
+      const firstText = text.slice(0, dividerIndex).trim();
+      const secondText = text.slice(dividerIndex + 1).trim();
+      if (!firstText || !secondText) return [item];
+
+      const dividedItem = { ...item };
+      delete dividedItem.msgDiv;
+      return [
+        { ...dividedItem, msgTxt: firstText },
+        { ...dividedItem, msgTxt: secondText }
+      ];
+    });
+  }
+
   function loadMessageScript(src) {
     return new Promise((resolve, reject) => {
       const script = document.createElement("script");
@@ -200,6 +233,7 @@
   global.EventMedia = {
     loadMessageData: loadEventMessageData,
     loadMessageDataFromPath,
+    expandDividedActionMessages,
     getFirstMovBlockMedia,
     createVideoPrefetcher
   };
