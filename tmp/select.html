@@ -129,7 +129,16 @@
       </div>
     </div>
     <div id="starrailStage" class="selectStage" aria-label="ホタル イベント選択">
-      <div id="starrailChoices" role="menu" aria-label="行動を選択"></div>
+      <div class="starrailQuestBackdrop" aria-hidden="true"></div>
+      <img class="starrailQuestEmblem" src="../img/starrail-quest-orbit.png" alt="" aria-hidden="true">
+      <header class="starrailQuestHeader">
+        <span class="starrailQuestHeaderIcon" aria-hidden="true"><i></i></span>
+        <span class="starrailQuestHeaderText">
+          <small>クエスト</small>
+          <strong>開拓クエスト</strong>
+        </span>
+      </header>
+      <div id="starrailChoices" class="starrailQuestList" role="list" aria-label="開拓クエスト一覧"></div>
     </div>
     <div id="decisionArea">
       <button id="previewTapPrompt" type="button" aria-label="イベントを実行">

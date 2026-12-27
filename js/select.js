@@ -121,6 +121,7 @@ let eventPlaybackPreloadSequence = 0;
 let eventPlaybackPreloadVideos = [];
 let eventPlaybackPreloadTimer = null;
 let eventPlaybackPreloadEventId = "";
+let eventPlaybackPreloadInstanceKey = "";
 let eventPlaybackPreloadPromise = null;
 let eventCardAnimationTimer = null;
 let eventCardCenterTransforms = [];
@@ -137,6 +138,10 @@ let modeHomeLoadSequence = 0;
 let deferredSelectionIntroStart = null;
 let starrailTypingTimer = null;
 let starrailLoadSequence = 0;
+let starrailPreloadTimer = null;
+let selectedStarrailEventKey = "";
+let activeStarrailEventKey = "";
+const completedStarrailEventKeys = new Set();
 const SELECTION_PRESS_DELAY = 220;
 const PREVIEW_PLACE_DISPLAY_TIME = 1500;
 const PREVIEW_PLACE_FADE_TIME = 350;
@@ -622,8 +627,11 @@ function stopStarrailTyping() {
 
 function hideStarrailSelectionUi() {
   starrailLoadSequence++;
+  clearTimeout(starrailPreloadTimer);
+  starrailPreloadTimer = null;
   stopStarrailTyping();
-  document.getElementById("starrailChoices")?.classList.remove("show");
+  document.getElementById("starrailChoices")?.classList.remove("show", "is-launching");
+  document.getElementById("backBtn")?.setAttribute("aria-label", "戻る");
   restoreSharedEventMessageArea();
 }
 
@@ -660,37 +668,130 @@ function restoreSharedEventMessageArea() {
   messageArea.style.opacity = 0;
 }
 
-function buildStarrailChoices(selEvtId) {
+function getStarrailActNo(eventData) {
+  const match = String(eventData?.evtId || "").match(/(\d+)$/);
+  return Math.min(4, Math.max(1, Number(match?.[1]) || 1));
+}
+
+function createStarrailLocationIcon() {
+  const namespace = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(namespace, "svg");
+  svg.classList.add("starrailQuestLocationIcon");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(namespace, "path");
+  path.setAttribute("d", "M12 2.5a7 7 0 0 0-7 7c0 5.1 7 12 7 12s7-6.9 7-12a7 7 0 0 0-7-7Zm0 9.6a2.6 2.6 0 1 1 0-5.2 2.6 2.6 0 0 1 0 5.2Z");
+  svg.appendChild(path);
+  return svg;
+}
+
+function selectStarrailQuest(eventData, button) {
+  if (isDeciding || screen !== "starrail") return;
+  const eventKey = getEvtInstanceKey(eventData);
+  const choices = document.getElementById("starrailChoices");
+  clearTimeout(starrailPreloadTimer);
+  starrailPreloadTimer = null;
+
+  if (selectedStarrailEventKey === eventKey && button.classList.contains("is-selected")) {
+    startStarrailEvent(eventData, button);
+    return;
+  }
+
+  selectedStarrailEventKey = eventKey;
+  tgtEvtData = eventData;
+  choices?.querySelectorAll(".starrailQuestItem").forEach(item => {
+    const selected = item === button;
+    item.classList.toggle("is-selected", selected);
+    item.setAttribute("aria-pressed", String(selected));
+  });
+
+  // 選択フェード中に動画要素の生成・デコードを重ねない。
+  // 見た目の切替完了後、かつ操作が止まった時だけ本編を先読みする。
+  starrailPreloadTimer = setTimeout(() => {
+    starrailPreloadTimer = null;
+    const preload = () => {
+      if (
+        screen !== "starrail" ||
+        isDeciding ||
+        selectedStarrailEventKey !== eventKey
+      ) return;
+      preloadSelectedEventPlayback(eventData);
+    };
+    if (typeof requestIdleCallback === "function") {
+      requestIdleCallback(preload, { timeout: 350 });
+    } else {
+      preload();
+    }
+  }, 430);
+}
+
+function buildStarrailChoices() {
   const choices = document.getElementById("starrailChoices");
   if (!choices) return;
   choices.innerHTML = "";
 
-  String(selEvtId || "")
-    .split(",")
-    .map(value => value.trim())
-    .filter(Boolean)
-    .forEach(targetEventId => {
-      const eventData = evtData.find(item => item.evtId === targetEventId);
-      if (!eventData) return;
+  const groups = new Map();
+  evtData.forEach(eventData => {
+    if (!eventData?.evtId?.startsWith("FF-S")) return;
+    const act = getStarrailActNo(eventData);
+    if (!groups.has(act)) groups.set(act, []);
+    groups.get(act).push(eventData);
+  });
+
+  [...groups.keys()].sort((a, b) => a - b).forEach(act => {
+    const group = document.createElement("section");
+    group.className = `starrailQuestGroup starrailQuestGroup-act${act}`;
+    group.setAttribute("aria-label", `開拓クエスト・第${act}幕`);
+
+    const heading = document.createElement("h2");
+    heading.className = "starrailQuestGroupLabel";
+    heading.innerHTML = `<span class="starrailQuestGroupMark" aria-hidden="true"></span><span>開拓クエスト・第${act}幕</span>`;
+    group.appendChild(heading);
+
+    const eventList = document.createElement("div");
+    eventList.className = "starrailQuestEvents";
+
+    groups.get(act).forEach(eventData => {
+      const eventKey = getEvtInstanceKey(eventData);
       const button = document.createElement("button");
       button.type = "button";
-      button.className = "starrailChoice";
-      const icon = document.createElement("img");
-      icon.className = "starrailChoiceIcon";
-      icon.src = "../img/starrail-message-icon.png";
-      icon.alt = "";
-      icon.setAttribute("aria-hidden", "true");
-      const label = document.createElement("span");
-      label.className = "starrailChoiceLabel";
-      label.textContent = eventData.evtNm || targetEventId;
-      button.append(icon, label);
-      button.setAttribute("role", "menuitem");
+      button.className = "starrailQuestItem";
+      button.dataset.eventKey = eventKey;
+      button.setAttribute("aria-pressed", "false");
+      if (completedStarrailEventKeys.has(eventKey)) button.classList.add("is-completed");
+
+      const cursor = document.createElement("span");
+      cursor.className = "starrailQuestCursor";
+      cursor.setAttribute("aria-hidden", "true");
+      const cursorImage = document.createElement("img");
+      cursorImage.src = "../img/starrail-quest-cursor.png?v=20261227-2";
+      cursorImage.alt = "";
+      cursor.appendChild(cursorImage);
+
+      const accent = document.createElement("span");
+      accent.className = "starrailQuestItemAccent";
+      accent.setAttribute("aria-hidden", "true");
+
+      const content = document.createElement("span");
+      content.className = "starrailQuestItemContent";
+      const title = document.createElement("span");
+      title.className = "starrailQuestItemTitle";
+      title.textContent = eventData.evtNm || eventData.evtId;
+      const place = document.createElement("span");
+      place.className = "starrailQuestItemPlace";
+      place.append(createStarrailLocationIcon(), document.createTextNode(eventData.plcNm || "場所未設定"));
+      content.append(title, place);
+      button.append(cursor, accent, content);
       button.addEventListener("click", clickEvent => {
         clickEvent.stopPropagation();
-        startStarrailEvent(eventData, button);
+        selectStarrailQuest(eventData, button);
       });
-      choices.appendChild(button);
+      eventList.appendChild(button);
     });
+
+    group.appendChild(eventList);
+    choices.appendChild(group);
+  });
 }
 
 function typeStarrailMessage(message, onComplete) {
@@ -741,76 +842,47 @@ function typeStarrailMessage(message, onComplete) {
 async function showStarrailSelection(onReady = null) {
   const sequence = ++starrailLoadSequence;
   const choices = document.getElementById("starrailChoices");
-  const messagePanel = attachSharedEventMessageToStarrail();
-  let messageItem = null;
-  let messageLoaded = false;
-  let videoVisible = false;
-  let messageStarted = false;
   stopStarrailTyping();
-  choices?.classList.remove("show");
+  clearTimeout(starrailPreloadTimer);
+  starrailPreloadTimer = null;
+  document.getElementById("backBtn")?.setAttribute("aria-label", "タイトルに戻る");
+  selectedStarrailEventKey = "";
+  choices?.classList.remove("show", "is-launching");
   setActiveEventData("FF");
+  buildStarrailChoices();
+  restoreSharedEventMessageArea();
+  const messageArea = document.getElementById("msgArea");
+  if (messageArea) messageArea.style.opacity = 0;
   bgImg.style.opacity = 0;
 
-  const startMessageWhenReady = () => {
-    if (
-      messageStarted ||
-      !messageLoaded ||
-      !videoVisible ||
-      screen !== "starrail" ||
-      sequence !== starrailLoadSequence
-    ) {
-      return;
-    }
-
-    messageStarted = true;
-    buildStarrailChoices(messageItem?.selEvtId);
-    if (messagePanel) messagePanel.style.opacity = 1;
-    typeStarrailMessage(messageItem?.msgTxt || "-", () => {
-      if (screen !== "starrail" || sequence !== starrailLoadSequence) return;
-      setTimeout(() => {
-        if (screen === "starrail" && sequence === starrailLoadSequence) {
-          choices?.classList.add("show");
-        }
-      }, 750);
-    });
-  };
-
-  // L動画の最初のフレームを表示して暗転を解除してから文字送りを始める。
   playSelectionLoop(getStarrailSelectionVideoSequence().loop, () => {
     if (screen !== "starrail" || sequence !== starrailLoadSequence) return;
     if (onReady) onReady();
-    setTimeout(() => {
-      if (screen !== "starrail" || sequence !== starrailLoadSequence) return;
-      videoVisible = true;
-      startMessageWhenReady();
-    }, 350);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (screen === "starrail" && sequence === starrailLoadSequence) {
+        choices?.classList.add("show");
+      }
+    }));
   });
-
-  try {
-    const data = await EventMedia.loadMessageDataFromPath(getSelectionMsgDataPath("FF"));
-    messageItem = getStarrailSelectionMessage(data);
-  } catch (error) {
-    messageItem = null;
-  }
-  if (screen !== "starrail" || sequence !== starrailLoadSequence) return;
-  messageLoaded = true;
-  startMessageWhenReady();
 }
 
 function startStarrailEvent(eventData, button) {
   if (isDeciding || screen !== "starrail" || !eventData) return;
   if (typeof window.startEmbeddedEventPlayback !== "function") return;
+  clearTimeout(starrailPreloadTimer);
+  starrailPreloadTimer = null;
   isDeciding = true;
   tgtEvtData = eventData;
-  button?.classList.add("is-pressed");
+  activeStarrailEventKey = getEvtInstanceKey(eventData);
+  button?.classList.add("is-confirmed");
   const choices = document.getElementById("starrailChoices");
+  choices?.classList.add("is-launching");
   choices?.querySelectorAll("button").forEach(choice => {
     choice.disabled = true;
   });
-  setTimeout(() => choices?.classList.remove("show"), 260);
   preloadSelectedEventPlayback(eventData);
 
-  setTimeout(() => fade.classList.add("show"), 360);
+  setTimeout(() => fade.classList.add("show"), 520);
   setTimeout(() => {
     document.body.classList.add("event-start-leaving", "event-rank-hidden");
     stopStarrailTyping();
@@ -820,9 +892,10 @@ function startStarrailEvent(eventData, button) {
       eventData.evtId,
       autoFlg,
       getPreviewLvKbn(eventData),
-      normalizeLvKbn(lvKbn)
+      normalizeLvKbn(lvKbn),
+      eventData
     );
-  }, 780);
+  }, 1150);
 }
 
 function getCharacterLoopPath() {
@@ -1615,6 +1688,7 @@ function clearEventPlaybackPreloadVideos() {
 function invalidateEventPlaybackPreload() {
   eventPlaybackPreloadSequence++;
   eventPlaybackPreloadEventId = "";
+  eventPlaybackPreloadInstanceKey = "";
   eventPlaybackPreloadPromise = null;
 }
 
@@ -1639,8 +1713,11 @@ window.releaseEmbeddedEventPreloads = function (playingEvtId = "") {
 
 function preloadSelectedEventPlayback(evt) {
   if (!evt?.evtId) return Promise.resolve();
+  const eventInstanceKey = typeof getEvtInstanceKey === "function"
+    ? getEvtInstanceKey(evt)
+    : evt.evtId;
   if (
-    eventPlaybackPreloadEventId === evt.evtId &&
+    eventPlaybackPreloadInstanceKey === eventInstanceKey &&
     eventPlaybackPreloadPromise
   ) {
     return eventPlaybackPreloadPromise;
@@ -1648,6 +1725,7 @@ function preloadSelectedEventPlayback(evt) {
 
   const sequence = ++eventPlaybackPreloadSequence;
   eventPlaybackPreloadEventId = evt.evtId;
+  eventPlaybackPreloadInstanceKey = eventInstanceKey;
 
   const request = EventMedia.loadMessageData(evt).then(data => {
     if (sequence !== eventPlaybackPreloadSequence || tgtEvtData?.evtId !== evt.evtId) return;
@@ -1669,6 +1747,7 @@ function preloadSelectedEventPlayback(evt) {
     // 読み込みに失敗しても、本編側の通常読み込みで再試行できるよう選択操作は止めない。
     if (sequence === eventPlaybackPreloadSequence) {
       eventPlaybackPreloadEventId = "";
+      eventPlaybackPreloadInstanceKey = "";
       eventPlaybackPreloadPromise = null;
     }
   });
@@ -2075,6 +2154,9 @@ function goBackSelection() {
   } else if (screen === "mode") {
     setScreen(selectedWorld === "starrail" ? "world" : "character", true);
   } else if (screen === "starrail") {
+    completedStarrailEventKeys.clear();
+    selectedStarrailEventKey = "";
+    activeStarrailEventKey = "";
     setScreen("world", true);
   }
 }
@@ -2263,6 +2345,9 @@ function initializeCharacterSelection() {
 window.returnToCharacterSelection = function () {
   const viewport = document.getElementById("viewport");
 
+  completedStarrailEventKeys.clear();
+  selectedStarrailEventKey = "";
+  activeStarrailEventKey = "";
   befEvtId = "";
   previousEventLevel = 0;
   lvKbn = "";
@@ -2337,8 +2422,15 @@ window.returnFromEmbeddedEventPlayback = function (options = {}) {
   const completedEventId = String(options.befEvtId || "");
   const completedEvent = evtData.find(evt => evt.evtId === completedEventId);
   const isStarrailEvent = completedEventId.substring(0, 2) === "FF";
+  if (isStarrailEvent && activeStarrailEventKey) {
+    completedStarrailEventKeys.add(activeStarrailEventKey);
+  }
+  selectedStarrailEventKey = "";
+  activeStarrailEventKey = "";
   const hasRankResult = !isStarrailEvent && options.rankResultFrom !== undefined;
-  const returnScreen = isStarrailEvent ? "starrail" : "character";
+  // プロセカのイベント完了後は、キャラクター選択（プ①）ではなく
+  // モード選択（プ②）へ直接戻す。
+  const returnScreen = isStarrailEvent ? "starrail" : "mode";
 
   befEvtId = completedEventId;
   previousEventLevel = completedEvent ? Number(completedEvent.evtId.charAt(4)) || 0 : 0;

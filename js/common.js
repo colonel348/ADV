@@ -88,6 +88,34 @@ function sleepSetTimeout(ms, callback) {
 /*************************************************
  * イベントパス
  *************************************************/
+function getEvtEpisodeNo(evt) {
+  if (!evt || !evt.evtId) return 1;
+
+  const explicitEpisode = Number(evt.evtEps ?? evt.epsNo);
+  if (Number.isInteger(explicitEpisode) && explicitEpisode > 0) {
+    return explicitEpisode;
+  }
+
+  const chrCode = evt.evtId.substring(0, 2);
+  const level = Number(evt.evtId.charAt(4)) || 1;
+  if (chrCode !== "FF") return level;
+
+  const list = Array.isArray(evtDataByChr.FF) ? evtDataByChr.FF : [];
+  const targetIndex = list.indexOf(evt);
+  if (targetIndex < 0) return 1;
+
+  let occurrence = 0;
+  for (let index = 0; index <= targetIndex; index++) {
+    if (list[index]?.evtId === evt.evtId) occurrence++;
+  }
+  return Math.max(1, occurrence);
+}
+
+function getEvtInstanceKey(evt) {
+  if (!evt || !evt.evtId) return "";
+  return evt.evtId + "#" + getEvtEpisodeNo(evt);
+}
+
 function getEvtDir(evt) {
   const chrMap = {
     FF: "11.ホタル",
@@ -107,9 +135,10 @@ function getEvtDir(evt) {
 
   const chr = chrMap[chrCode];
   const mode = modeMap[evt.evtId.charAt(3)];
-  const episode = evt.evtId.charAt(4);
+  const level = evt.evtId.charAt(4);
+  const episode = chrCode === "FF" ? getEvtEpisodeNo(evt) : level;
   const eventDir =
-    mode.prefix + episode + "." + mode.name + "-EPS" + episode;
+    mode.prefix + level + "." + mode.name + "-EPS" + episode;
 
   return "../data/" + chr + "/" + eventDir;
 }

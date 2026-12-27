@@ -618,35 +618,59 @@ function showPlaceTitle() {
 }
 
 function getNextEventAtCompletion() {
-  const currentPrefix = evtId.substring(0, 4);
+  const currentCharacter = evtId.substring(0, 2);
   const currentLevelText = evtId.charAt(4);
   const currentLevel = Number(currentLevelText);
 
-  if (!currentPrefix || !/^[1-4]$/.test(currentLevelText)) {
+  if (!currentCharacter || !/^[1-4]$/.test(currentLevelText)) {
     return null;
   }
 
-  return evtData
+  // プ②で押下可能になるイベントが一つでもあるか、全モードを対象に確認する。
+  // 同一モードだけを見ると、休息Lv2の後に特訓Lv4が残っていても
+  // 「タイトルに戻る」と誤判定されるため、キャラクターとLvで判定する。
+  const characterEvents = Array.isArray(window.evtDataByChr?.[currentCharacter])
+    ? window.evtDataByChr[currentCharacter]
+    : evtData;
+
+  return characterEvents
     .filter(data =>
-      data.evtId.substring(0, 4) === currentPrefix &&
+      data.evtId.substring(0, 2) === currentCharacter &&
+      /^[RSC]$/.test(data.evtId.charAt(3)) &&
       /^[1-4]$/.test(data.evtId.charAt(4)) &&
       Number(data.evtId.charAt(4)) > currentLevel
     )
-    .sort((a, b) =>
-      Number(a.evtId.charAt(4)) - Number(b.evtId.charAt(4))
-    )[0] || null;
+    .sort((a, b) => {
+      const levelDiff = Number(a.evtId.charAt(4)) - Number(b.evtId.charAt(4));
+      return levelDiff || a.evtId.localeCompare(b.evtId);
+    })[0] || null;
 }
 
 function hideEndingChoices() {
   const windowElement = document.getElementById("endingChoiceWindow");
+  const keepPanelHidden = windowElement?.classList.contains("is-committing") === true;
   endingChoiceActive = false;
   endingChoiceSuppressClickUntil = 0;
   nextEventAtCompletion = null;
-  windowElement?.classList.remove("show", "is-committing");
+  windowElement?.classList.remove("show");
   windowElement?.setAttribute("aria-hidden", "true");
   windowElement?.querySelectorAll(".endingChoiceButton").forEach(button =>
     button.classList.remove("is-pressed")
   );
+
+  if (!windowElement) return;
+  if (!keepPanelHidden) {
+    windowElement.classList.remove("is-committing");
+    return;
+  }
+
+  // パネルを透明にした状態のまま親ウィンドウの非表示を完了させる。
+  // 同時にis-committingを外すと、親のフェード中にパネルが一瞬再表示される。
+  setTimeout(() => {
+    if (!windowElement.classList.contains("show")) {
+      windowElement.classList.remove("is-committing");
+    }
+  }, 260);
 }
 
 function setEndingChoicesVisible(visible) {
@@ -1008,9 +1032,15 @@ window.startEmbeddedEventPlayback = function (
   selectedEvtId,
   selectedAutoFlg = "0",
   selectedLvKbn = "",
-  committedLvKbn = ""
+  committedLvKbn = "",
+  selectedEventData = null
 ) {
-  const selectedEvent = evtData.find(evt => evt.evtId === selectedEvtId);
+  // URLは画面遷移のたびに更新しないため、URL上のchrIdではなく
+  // 実際に選択されたイベントのキャラクターへ一覧を切り替える。
+  setActiveEventData(selectedEvtId.substring(0, 2));
+  const selectedEvent = selectedEventData?.evtId === selectedEvtId
+    ? selectedEventData
+    : evtData.find(evt => evt.evtId === selectedEvtId);
   if (!selectedEvent) return false;
 
   embeddedPlaybackParams = {
@@ -1061,7 +1091,10 @@ async function init() {
     committedLvKbnBeforePlayback = embeddedPlaybackParams.committedLvKbn;
     debugMovId = null;
     modeKbn = evtId.substring(3, 4);
-    tgtEvtData = embeddedPlaybackParams.eventData;
+    // setParam()がURL上の古いキャラクターへ戻している場合があるため、
+    // 埋め込み再生で確定したキャラクターの一覧へ必ず戻す。
+    setActiveEventData(chrId);
+    tgtEvtData = embeddedPlaybackParams.eventData || evtData.find(data => data.evtId === evtId);
   }
 
   currentData = getPlayableEventData(await loadEvent());
@@ -1978,9 +2011,24 @@ function getConfiguredWhiteFadeLIndex() {
 
 function shouldUseFirstLoopWhiteFade(messageIndex) {
 
+  // ス②はA動画の有無にかかわらず、イベント内で最初に表示する
+  // L動画を必ず白フェードで開始する。
+  const firstLoopMessageIndex = Array.isArray(currentData)
+    ? currentData.findIndex((item, index) =>
+        item?.msgId && getVideoType(item.msgId, index) === "L"
+      )
+    : -1;
+  const isFirstStarrailLoop =
+    chrId === "FF" &&
+    messageIndex >= 0 &&
+    messageIndex === firstLoopMessageIndex;
+
   return (
     !hasConfiguredWhiteFadePlayed &&
-    messageIndex === getConfiguredWhiteFadeLIndex()
+    (
+      isFirstStarrailLoop ||
+      messageIndex === getConfiguredWhiteFadeLIndex()
+    )
   );
 
 }
