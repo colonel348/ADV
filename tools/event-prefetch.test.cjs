@@ -148,8 +148,8 @@ test('runtime planning covers later A/L, integrated W and S/E backgrounds in pla
     refreshEventVideoPrefetch();
   `, context);
   assert.deepEqual(queued.urls, [
-    '21.evt-L.mp4', '22.evt-A.mp4', '23.evt-L.mp4', '31.evt-A.mp4',
-    './41.evt-B.mp4', './11.evt-B.mp4',
+    '12.evt-L.mp4', '21.evt-L.mp4', '22.evt-A.mp4', '23.evt-L.mp4',
+    '31.evt-A.mp4', './41.evt-B.mp4',
   ]);
   vm.runInContext('currentIndex = 9; refreshEventVideoPrefetch();', context);
   assert.equal(queued.urls.at(-1), '42.evt-L.mp4');

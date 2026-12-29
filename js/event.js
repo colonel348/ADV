@@ -87,6 +87,7 @@ let moviePattern = "";
 
 let loopWatchActive = false;
 let loopPlaybackSequence = 0;
+const loopWarmupTokens = new WeakMap();
 
 let waitMovie = false;
 let waitItem = null;
@@ -333,6 +334,7 @@ function setLoopVideoSource(video, src) {
   src = eventVideoPrefetcher?.resolve(src) || src;
 
   if (video.dataset.loopSrc !== src) {
+    cancelLoopWarmup(video);
     video.pause();
     delete video.dataset.loopWarmed;
     video.dataset.loopSrc = src;
@@ -349,12 +351,12 @@ function setLoopVideoSource(video, src) {
 /*************************************************
  * L動画の事前準備
  *************************************************/
-function prepareLoopVideos(srcL) {
+function prepareLoopVideos(srcL, shouldWarmup = true) {
   const video = activeLoopVideo;
 
   setLoopVideoSource(video, srcL);
   setLoopVideoSource(standbyLoopVideo, srcL);
-  warmupLoopVideo(video);
+  if (shouldWarmup) warmupLoopVideo(video);
 }
 
 /*************************************************
@@ -422,6 +424,8 @@ function stopLoopVideosForPreload() {
 
   loopWatchActive = false;
   loopPlaybackSequence++;
+  cancelLoopWarmup(videoL1);
+  cancelLoopWarmup(videoL2);
 
   videoL1.pause();
   videoL2.pause();
@@ -451,7 +455,6 @@ function preloadMovBlockMedia(movIndex, preloadLoop) {
 
   stopLoopVideosForPreload();
   prepareLoopVideos(srcL);
-  warmupLoopVideo(activeLoopVideo);
 
 }
 
@@ -488,9 +491,18 @@ function preloadInitialLoopVideo() {
 /*************************************************
  * iOS向けL動画デコーダのウォームアップ
  *************************************************/
+function cancelLoopWarmup(video) {
+  if (!video) return;
+  loopWarmupTokens.set(video, (loopWarmupTokens.get(video) || 0) + 1);
+}
+
 function warmupLoopVideo(video) {
+  if (!video || video.dataset.loopWarmed === "1") return;
+  const token = (loopWarmupTokens.get(video) || 0) + 1;
+  loopWarmupTokens.set(video, token);
+  const isCurrentWarmup = () => loopWarmupTokens.get(video) === token;
   const warmup = () => {
-    if (video.dataset.loopWarmed === "1") return;
+    if (!isCurrentWarmup() || video.dataset.loopWarmed === "1") return;
 
     video.dataset.loopWarmed = "1";
     const previousDisplay = video.style.display;
@@ -500,7 +512,7 @@ function warmupLoopVideo(video) {
       .then(() => {
         const pauseAtFirstFrame = () => {
           // すでに本再生に切り替わった場合は止めない。
-          if (!video.classList.contains("show")) {
+          if (isCurrentWarmup() && !video.classList.contains("show")) {
             video.pause();
             video.currentTime = 0;
             video.style.display = previousDisplay;
@@ -514,7 +526,7 @@ function warmupLoopVideo(video) {
         }
       })
       .catch(() => {
-        delete video.dataset.loopWarmed;
+        if (isCurrentWarmup()) delete video.dataset.loopWarmed;
       });
   };
 
@@ -740,6 +752,8 @@ function resetEventPlaybackForSelection() {
 
   loopPlaybackSequence++;
   aPlaybackSequence++;
+  cancelLoopWarmup(videoL1);
+  cancelLoopWarmup(videoL2);
   loopWatchActive = false;
   isNextReady = false;
   isBusy = false;
@@ -2269,7 +2283,12 @@ function playOpeningScene(movItem, messageIndex) {
       runAfterVideoFrame(videoB, () => {
         if (currentData?.[messageIndex]?.msgId !== msgId) return;
         currentVideo = videoB;
+        // 黒フェードの下で背景を不透明にしてから暗転を解除する。
+        // 背景自体のフェードと暗転解除が重なり、映像が二重に暗くなるのを防ぐ。
+        videoB.style.transitionDuration = "0ms";
         videoB.classList.add("show");
+        void videoB.offsetWidth;
+        videoB.style.transitionDuration = "";
         setFade(false);
         refreshEventVideoPrefetch();
 
@@ -2300,8 +2319,8 @@ function playOpeningScene(movItem, messageIndex) {
 }
 
 function playOpeningLoopMovie(srcL) {
-  prepareLoopVideos(srcL);
-  startLoopDoubleBuffer(srcL);
+  prepareLoopVideos(srcL, false);
+  startLoopDoubleBuffer(srcL, false, false);
 
   const loopVideo = activeLoopVideo;
   runAfterLoopPlaybackConfirmed(loopVideo, () => {
@@ -3113,10 +3132,12 @@ function runAfterLoopPlaybackConfirmed(video, callback) {
 
 }
 
-function startLoopDoubleBuffer(srcL, firstEffect = false) {
+function startLoopDoubleBuffer(srcL, firstEffect = false, revealOnPlay = true) {
 
   loopWatchActive = false;
   const loopSequence = ++loopPlaybackSequence;
+  cancelLoopWarmup(videoL1);
+  cancelLoopWarmup(videoL2);
 
   // A再生開始時に読み込んだ実表示用のL動画をそのまま使う。
   // ここでsrc設定とload()をやり直すと、iOS Safariではデコード待ちが発生する。
@@ -3155,18 +3176,23 @@ function startLoopDoubleBuffer(srcL, firstEffect = false) {
 
   }
 
+  const startingVideo = activeLoopVideo;
   requestAnimationFrame(() => {
 
-    activeLoopVideo.play()
+    if (loopSequence !== loopPlaybackSequence || startingVideo !== activeLoopVideo) return;
+
+    startingVideo.play()
       .then(() => {
-        activeLoopVideo.classList.add("show");
+        if (loopSequence !== loopPlaybackSequence || startingVideo !== activeLoopVideo) return;
+        if (revealOnPlay) startingVideo.classList.add("show");
 
         if (firstEffect) {
           requestAnimationFrame(() => {
-            activeLoopVideo.style.transition =
+            if (loopSequence !== loopPlaybackSequence || startingVideo !== activeLoopVideo) return;
+            startingVideo.style.transition =
               "transform 2.0s ease, filter 2.0s ease";
-            activeLoopVideo.style.transform = "scale(1)";
-            activeLoopVideo.style.filter = "blur(0px)";
+            startingVideo.style.transform = "scale(1)";
+            startingVideo.style.filter = "blur(0px)";
           });
         }
       })
@@ -3176,11 +3202,13 @@ function startLoopDoubleBuffer(srcL, firstEffect = false) {
 
   setTimeout(() => {
 
+    if (loopSequence !== loopPlaybackSequence) return;
     videoA.classList.remove("show");
 
   }, 2000);
 
   setTimeout(() => {
+    if (loopSequence !== loopPlaybackSequence) return;
     prepareStandbyLoopVideo(srcL);
   }, 300);
 
@@ -3248,6 +3276,7 @@ function switchLoopVideo(srcL, loopSequence) {
   let restartRequested = false;
   let retryCount = 0;
 
+  cancelLoopWarmup(next);
   next.pause();
   next.currentTime = 0;
   next.style.display = "block";
