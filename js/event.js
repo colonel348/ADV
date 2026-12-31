@@ -105,8 +105,89 @@ let isNextReady = false;
 
 let aTextTimer = null;
 let aPlaybackSequence = 0;
-let aPlaybackRetryTimer = null;
-let aPlaybackRetryCleanup = null;
+let videoPlaybackRecovery = null;
+
+function clearVideoPlaybackRecovery() {
+  if (!videoPlaybackRecovery) return;
+  videoPlaybackRecovery.cancel();
+  videoPlaybackRecovery = null;
+}
+
+function showVideoRetryButton(onRetry) {
+  let button = document.getElementById("eventVideoRetry");
+  if (!button) {
+    button = document.createElement("button");
+    button.id = "eventVideoRetry";
+    button.type = "button";
+    button.textContent = "タップして動画を再生";
+    document.getElementById("app").appendChild(button);
+  }
+  button.onclick = event => {
+    event.stopPropagation();
+    onRetry();
+  };
+  button.hidden = false;
+}
+
+function hideVideoRetryButton() {
+  const button = document.getElementById("eventVideoRetry");
+  if (button) button.hidden = true;
+}
+
+// 一時的な再生拒否は再試行し、解消しない場合はユーザー操作から再生できるようにする。
+function playEventVideo(video, isCurrent, onStarted = () => {}) {
+  clearVideoPlaybackRecovery();
+  let cancelled = false;
+  let completed = false;
+  let attempts = 0;
+  let latestAttempt = 0;
+  let retryTimer = null;
+  let promptTimer = null;
+  const recovery = {
+    cancel() {
+      cancelled = true;
+      clearTimeout(retryTimer);
+      clearTimeout(promptTimer);
+      hideVideoRetryButton();
+    }
+  };
+  videoPlaybackRecovery = recovery;
+  const valid = () => !cancelled && !completed && isCurrent();
+  const showRetry = () => {
+    if (valid()) showVideoRetryButton(() => attempt(true));
+  };
+  const attempt = (manual = false) => {
+    if (!valid()) return;
+    clearTimeout(retryTimer);
+    attempts++;
+    const attemptId = ++latestAttempt;
+    let result;
+    try {
+      // タップ時はこの呼び出しをイベントハンドラ内で直接行う。
+      video.muted = true;
+      video.playsInline = true;
+      if (manual && video.error) video.load();
+      result = video.play();
+    } catch (error) {
+      result = Promise.reject(error);
+    }
+    Promise.resolve(result).then(() => {
+      if (!valid()) return;
+      completed = true;
+      clearTimeout(retryTimer);
+      clearTimeout(promptTimer);
+      if (videoPlaybackRecovery === recovery) videoPlaybackRecovery = null;
+      hideVideoRetryButton();
+      onStarted();
+    }, () => {
+      if (!valid() || attemptId !== latestAttempt) return;
+      if (!manual && attempts < 4) retryTimer = setTimeout(() => attempt(), 500);
+      else showRetry();
+    });
+  };
+  promptTimer = setTimeout(showRetry, 5000);
+  attempt();
+}
 
 let autoTimer = null;
 
@@ -563,9 +644,13 @@ function getBackgroundMovieSources(msgId, usePrefetch = true) {
 
 function loadBackgroundVideo(src) {
   return new Promise((resolve, reject) => {
+    const backgroundVideo = videoB;
+    const messageData = currentData;
+    let loadPromptTimer = null;
     const cleanup = () => {
-      videoB.removeEventListener("loadeddata", handleLoaded);
-      videoB.removeEventListener("error", handleError);
+      clearTimeout(loadPromptTimer);
+      backgroundVideo.removeEventListener("loadeddata", handleLoaded);
+      backgroundVideo.removeEventListener("error", handleError);
     };
     const handleError = () => {
       cleanup();
@@ -573,10 +658,14 @@ function loadBackgroundVideo(src) {
     };
     const startPlayback = () => {
       cleanup();
-      videoB.loop = true;
-      videoB.currentTime = 0;
-      videoB.style.display = "block";
-      videoB.play().then(resolve).catch(reject);
+      hideVideoRetryButton();
+      backgroundVideo.loop = true;
+      backgroundVideo.currentTime = 0;
+      backgroundVideo.style.display = "block";
+      playEventVideo(backgroundVideo, () =>
+        videoB === backgroundVideo && currentData === messageData && !isReturningToSelection,
+        resolve
+      );
     };
     const handleLoaded = () => startPlayback();
 
@@ -595,6 +684,11 @@ function loadBackgroundVideo(src) {
     videoB.addEventListener("loadeddata", handleLoaded, { once: true });
     videoB.addEventListener("error", handleError, { once: true });
     videoB.load();
+    loadPromptTimer = setTimeout(() => {
+      if (videoB === backgroundVideo && currentData === messageData && !isReturningToSelection) {
+        showVideoRetryButton(startPlayback);
+      }
+    }, 8000);
   });
 }
 
@@ -739,6 +833,8 @@ function replaceEventVideo(video, id) {
 }
 
 function resetEventPlaybackForSelection() {
+  clearVideoPlaybackRecovery();
+  hideVideoRetryButton();
   eventVideoPrefetcher?.dispose();
   eventVideoPrefetcher = null;
   eventVideoPrefetchPlan = [];
@@ -747,8 +843,6 @@ function resetEventPlaybackForSelection() {
   clearTimeout(typingTimer);
   clearTimeout(autoTimer);
   clearTimeout(aTextTimer);
-  clearTimeout(aPlaybackRetryTimer);
-  if (aPlaybackRetryCleanup) aPlaybackRetryCleanup();
 
   loopPlaybackSequence++;
   aPlaybackSequence++;
@@ -776,8 +870,6 @@ function resetEventPlaybackForSelection() {
   typingTimer = null;
   autoTimer = null;
   aTextTimer = null;
-  aPlaybackRetryTimer = null;
-  aPlaybackRetryCleanup = null;
 
   // video要素に登録された前イベントの ended / playing 等をまとめて破棄する。
   // body側の操作リスナーは一度だけ登録したものをそのまま再利用する。
@@ -841,7 +933,7 @@ function startEventPlayback() {
       if (endingChoiceActive) return;
 
       // 押下待ち以外は無効
-      if (!isNextReady) {
+      if (!isNextReady || isBusy || currentVideo === videoA || !isWaitMessage()) {
         return;
       }
 
@@ -1263,6 +1355,8 @@ function nextStep() {
   // 動画切替中
   if (isBusy) return;
 
+  isNextReady = false;
+
   // 文字送り中なら全文表示だけ
   if (isTyping) {
 
@@ -1664,6 +1758,15 @@ function fadeOutCurrentMessage() {
   document.getElementById("nextIcon").classList.add("msg-fade");
 }
 
+function scheduleCurrentMessageAction(callback, delay) {
+  const messageData = currentData;
+  const messageIndex = currentIndex;
+  return setTimeout(() => {
+    if (currentData !== messageData || currentIndex !== messageIndex || isReturningToSelection) return;
+    callback();
+  }, delay);
+}
+
 /*************************************************
  * AUTO進行
  *************************************************/
@@ -1680,7 +1783,7 @@ function startAutoNext() {
     currentItem?.msgId === "E" &&
     currentVideo !== videoA
   ) {
-    autoTimer = setTimeout(() => {
+    autoTimer = scheduleCurrentMessageAction(() => {
       refreshNextIcon();
     }, NEXT_TEXT_TIME);
     return;
@@ -1720,12 +1823,18 @@ function startAutoNext() {
     // 次のAがあるなら進める
     if (aIndex < aTotal) {
 
+      const messageData = currentData;
+      const messageIndex = currentIndex;
+      const playbackSequence = aPlaybackSequence;
       aTextTimer = setTimeout(() => {
 
         const nowItem =
           currentData[currentIndex];
 
         if (
+          currentData !== messageData ||
+          currentIndex !== messageIndex ||
+          playbackSequence !== aPlaybackSequence ||
           !nowItem ||
           !isActionMessageIndex(currentIndex) ||
           currentVideo !== videoA
@@ -1759,14 +1868,14 @@ function startAutoNext() {
 
       const waitTime = getMessageWaitTime(currentItem);
 
-      autoTimer = setTimeout(() => {
+      autoTimer = scheduleCurrentMessageAction(() => {
         nextStep();
       }, waitTime);
 
       return;
     }
 
-    autoTimer = setTimeout(() => {
+    autoTimer = scheduleCurrentMessageAction(() => {
       refreshNextIcon();
     }, NEXT_TEXT_TIME);
 
@@ -1778,7 +1887,7 @@ function startAutoNext() {
       ? NEXT_TITLE_TIME
       : getMessageWaitTime(currentItem);
 
-  autoTimer = setTimeout(() => {
+  autoTimer = scheduleCurrentMessageAction(() => {
     nextStep();
   }, waitTime);
 
@@ -2201,19 +2310,31 @@ function isFirstBlockAfterMovIdChange(movItemIndex) {
   return true;
 }
 
-function runAfterVideoFrame(video, callback) {
+function runAfterVideoFrame(video, callback, isValid = () => true) {
   let completed = false;
+  const messageData = currentData;
   const finish = () => {
-    if (completed) return;
+    if (completed || currentData !== messageData || isReturningToSelection || !isValid()) return;
     completed = true;
     callback();
   };
   const confirmFrame = () => {
+    const initialTime = video.currentTime;
     if (typeof video.requestVideoFrameCallback === "function") {
       video.requestVideoFrameCallback(finish);
-    } else {
-      requestAnimationFrame(() => requestAnimationFrame(finish));
     }
+    // Safariがフレーム通知を返さない場合でも、映像時刻の進行を確認して復帰する。
+    const checkProgress = () => {
+      if (completed || currentData !== messageData || isReturningToSelection || !isValid()) return;
+      if (!video.paused && !video.seeking &&
+          video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
+          video.currentTime > initialTime + 0.03) {
+        finish();
+        return;
+      }
+      requestAnimationFrame(checkProgress);
+    };
+    requestAnimationFrame(checkProgress);
   };
   if (!video.paused && video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
     confirmFrame();
@@ -2266,7 +2387,9 @@ function prepareOpeningMainVideo(msgId, messageIndex) {
 
 function playOpeningScene(movItem, messageIndex) {
   isBusy = true;
+  isNextReady = false;
   clearSpecialSceneTimers();
+  const messageData = currentData;
   const msgId = currentData?.[messageIndex]?.msgId;
   const openingMainVideo = prepareOpeningMainVideo(msgId, messageIndex);
 
@@ -2278,10 +2401,10 @@ function playOpeningScene(movItem, messageIndex) {
 
   prepareBackgroundVideo(msgId)
     .then(() => {
-      if (currentData?.[messageIndex]?.msgId !== msgId) return;
+      if (currentData !== messageData || currentData?.[messageIndex]?.msgId !== msgId) return;
 
       runAfterVideoFrame(videoB, () => {
-        if (currentData?.[messageIndex]?.msgId !== msgId) return;
+        if (currentData !== messageData || currentData?.[messageIndex]?.msgId !== msgId) return;
         currentVideo = videoB;
         // 黒フェードの下で背景を不透明にしてから暗転を解除する。
         // 背景自体のフェードと暗転解除が重なり、映像が二重に暗くなるのを防ぐ。
@@ -2298,9 +2421,9 @@ function playOpeningScene(movItem, messageIndex) {
           OPENING_PLACE_SHOW_DELAY + OPENING_PLACE_VISIBLE_TIME
         );
         scheduleSpecialScene(async () => {
-          if (currentData?.[messageIndex]?.msgId !== msgId) return;
+          if (currentData !== messageData || currentData?.[messageIndex]?.msgId !== msgId) return;
           const mainVideo = await openingMainVideo;
-          if (currentData?.[messageIndex]?.msgId !== msgId) return;
+          if (currentData !== messageData || currentData?.[messageIndex]?.msgId !== msgId) return;
           openingSceneTransitionActive = true;
           if (mainVideo?.type === "L") {
             moviePattern = "L";
@@ -2314,7 +2437,11 @@ function playOpeningScene(movItem, messageIndex) {
     })
     .catch(error => {
       console.error(error);
-      isBusy = false;
+      if (currentData !== messageData || isReturningToSelection) return;
+      showVideoRetryButton(() => {
+        hideVideoRetryButton();
+        playOpeningScene(movItem, messageIndex);
+      });
     });
 }
 
@@ -2452,7 +2579,11 @@ function showCurrent(videoFrameConfirmed = false) {
         ""
       );
 
+    const messageData = currentData;
+    const messageIndex = currentIndex;
     setTimeout(() => {
+
+      if (currentData !== messageData || currentIndex !== messageIndex || isReturningToSelection) return;
 
       changeMessage(
         chrNm,
@@ -2590,6 +2721,10 @@ function showTitle(title) {
  *************************************************/
 function changeMessage(chrNm, msg) {
 
+  const messageData = currentData;
+  const messageIndex = currentIndex;
+  isNextReady = false;
+
   const chrEl =
     document.getElementById("chrName");
 
@@ -2613,6 +2748,8 @@ function changeMessage(chrNm, msg) {
 
   // 一瞬待ってから表示開始
   requestAnimationFrame(() => {
+
+    if (currentData !== messageData || currentIndex !== messageIndex || isReturningToSelection) return;
 
     msgArea.style.opacity = 1;
 
@@ -2787,7 +2924,9 @@ function finishTyping() {
 
   msgEl.innerHTML = "";
 
+  let inNote = false;
   for (const char of fullText) {
+    if (char === "（") inNote = true;
 
     const span =
       document.createElement("span");
@@ -2831,6 +2970,7 @@ function finishTyping() {
     }
 
     msgEl.appendChild(span);
+    if (char === "）") inNote = false;
 
   }
 
@@ -2848,6 +2988,7 @@ function finishTyping() {
 function playMovie(item, aMsgIndex = null) {
 
   isBusy = true;
+  isNextReady = false;
 
   const movId = item.movId;
 
@@ -3087,48 +3228,9 @@ function runAfterLoopPlaybackConfirmed(video, callback) {
 
   };
 
-  const confirmRenderedFrame = () => {
-
-    if (typeof video.requestVideoFrameCallback === "function") {
-      video.requestVideoFrameCallback(finish);
-      return;
-    }
-
-    const waitForCurrentTime = () => {
-
-      if (
-        playbackSequence !== loopPlaybackSequence ||
-        video !== activeLoopVideo
-      ) {
-        return;
-      }
-
-      if (
-        !video.paused &&
-        video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
-        video.currentTime > 0.03
-      ) {
-        finish();
-        return;
-      }
-
-      requestAnimationFrame(waitForCurrentTime);
-
-    };
-
-    waitForCurrentTime();
-
-  };
-
-  if (
-    !video.paused &&
-    video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
-  ) {
-    confirmRenderedFrame();
-    return;
-  }
-
-  video.addEventListener("playing", confirmRenderedFrame, { once: true });
+  runAfterVideoFrame(video, finish, () =>
+    playbackSequence === loopPlaybackSequence && video === activeLoopVideo
+  );
 
 }
 
@@ -3181,8 +3283,9 @@ function startLoopDoubleBuffer(srcL, firstEffect = false, revealOnPlay = true) {
 
     if (loopSequence !== loopPlaybackSequence || startingVideo !== activeLoopVideo) return;
 
-    startingVideo.play()
-      .then(() => {
+    playEventVideo(startingVideo,
+      () => loopSequence === loopPlaybackSequence && startingVideo === activeLoopVideo && !isReturningToSelection,
+      () => {
         if (loopSequence !== loopPlaybackSequence || startingVideo !== activeLoopVideo) return;
         if (revealOnPlay) startingVideo.classList.add("show");
 
@@ -3195,8 +3298,7 @@ function startLoopDoubleBuffer(srcL, firstEffect = false, revealOnPlay = true) {
             startingVideo.style.filter = "blur(0px)";
           });
         }
-      })
-      .catch(() => {});
+      });
 
   });
 
@@ -3274,7 +3376,6 @@ function switchLoopVideo(srcL, loopSequence) {
   const next = standbyLoopVideo;
   let revealed = false;
   let restartRequested = false;
-  let retryCount = 0;
 
   cancelLoopWarmup(next);
   next.pause();
@@ -3332,21 +3433,15 @@ function switchLoopVideo(srcL, loopSequence) {
 
   const attemptPlay = () => {
     if (revealed || loopSequence !== loopPlaybackSequence) return;
-    next.play().then(() => {
-      if (loopSequence !== loopPlaybackSequence) {
-        next.pause();
-        return;
-      }
+    playEventVideo(next,
+      () => !revealed && loopSequence === loopPlaybackSequence && !isReturningToSelection,
+      () => {
       if (typeof next.requestVideoFrameCallback === "function") {
         next.requestVideoFrameCallback(revealNextFrame);
       } else {
         requestAnimationFrame(() => requestAnimationFrame(revealNextFrame));
       }
-    }).catch(() => {
-      if (loopSequence !== loopPlaybackSequence || retryCount >= 10) return;
-      retryCount++;
-      setTimeout(attemptPlay, 100);
-    });
+      });
   };
 
   attemptPlay();
@@ -3356,78 +3451,12 @@ function switchLoopVideo(srcL, loopSequence) {
  * A動画再生（読込待ち・一時的なplay失敗時は再試行）
  *************************************************/
 function startActionVideoPlayback(playbackSequence) {
-
-  if (aPlaybackRetryCleanup) {
-    aPlaybackRetryCleanup();
-  }
-
-  let playPending = false;
-  let playbackStarted = false;
-  let retryCount = 0;
-
-  const cleanup = () => {
-    clearTimeout(aPlaybackRetryTimer);
-    aPlaybackRetryTimer = null;
-    videoA.removeEventListener("loadeddata", retryWhenReady);
-    videoA.removeEventListener("canplay", retryWhenReady);
-    if (aPlaybackRetryCleanup === cleanup) {
-      aPlaybackRetryCleanup = null;
-    }
-  };
-
-  const attemptPlay = () => {
-
-    if (
-      playbackStarted ||
-      playPending ||
-      playbackSequence !== aPlaybackSequence ||
-      currentVideo !== videoA
-    ) {
-      if (playbackSequence !== aPlaybackSequence) cleanup();
-      return;
-    }
-
-    playPending = true;
-
-    const playPromise = videoA.play();
-
-    if (!playPromise || typeof playPromise.then !== "function") {
-      playPending = false;
-      return;
-    }
-
-    playPromise
-      .then(() => {
-        playbackStarted = true;
-        playPending = false;
-        cleanup();
-      })
-      .catch(() => {
-        playPending = false;
-
-        if (playbackSequence !== aPlaybackSequence) {
-          cleanup();
-          return;
-        }
-
-        retryCount++;
-        if (retryCount > 15) return;
-
-        clearTimeout(aPlaybackRetryTimer);
-        aPlaybackRetryTimer = setTimeout(attemptPlay, 200);
-      });
-  };
-
-  function retryWhenReady() {
-    retryCount = 0;
-    attemptPlay();
-  }
-
-  videoA.addEventListener("loadeddata", retryWhenReady);
-  videoA.addEventListener("canplay", retryWhenReady);
-  aPlaybackRetryCleanup = cleanup;
-  attemptPlay();
-
+  const actionVideo = videoA;
+  playEventVideo(actionVideo, () =>
+    playbackSequence === aPlaybackSequence &&
+    currentVideo === actionVideo &&
+    !isReturningToSelection
+  );
 }
 
 function hideFirstLoopBlackFade() {
@@ -3475,6 +3504,8 @@ function playSeamlessMovie(srcA, srcL, movId) {
   // LからAへ移る場合、旧Lループの監視を確実に終了する。
   loopWatchActive = false;
   loopPlaybackSequence++;
+  cancelLoopWarmup(videoL1);
+  cancelLoopWarmup(videoL2);
 
   const actionMovItemIndex =
     getCurrentMovItemIndex(currentIndex);
@@ -3589,42 +3620,15 @@ function playSeamlessMovie(srcA, srcL, movId) {
           nextStep();
         }
 
+        if (playbackSequence === aPlaybackSequence && currentVideo === videoA) watch();
+
       }, messageDelay);
 
     };
 
-    if (typeof videoA.requestVideoFrameCallback === "function") {
-
-      videoA.requestVideoFrameCallback(() => {
-        onPlaybackConfirmed();
-      });
-
-      return;
-    }
-
-    const waitForCurrentTime = () => {
-
-      if (
-        playbackSequence !== aPlaybackSequence ||
-        currentVideo !== videoA
-      ) {
-        return;
-      }
-
-      if (
-        !videoA.paused &&
-        videoA.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
-        videoA.currentTime > 0.03
-      ) {
-        onPlaybackConfirmed();
-        return;
-      }
-
-      requestAnimationFrame(waitForCurrentTime);
-
-    };
-
-    waitForCurrentTime();
+    runAfterVideoFrame(videoA, onPlaybackConfirmed, () =>
+      playbackSequence === aPlaybackSequence && currentVideo === videoA
+    );
 
   }, { once: true });
 
@@ -3635,6 +3639,8 @@ function playSeamlessMovie(srcA, srcL, movId) {
   videoA.style.display = "block";
 
   requestAnimationFrame(() => {
+
+    if (playbackSequence !== aPlaybackSequence || isReturningToSelection) return;
 
     videoA.classList.add("show");
 
@@ -3650,7 +3656,9 @@ function playSeamlessMovie(srcA, srcL, movId) {
 
   const watch = () => {
 
-    if (!videoA.duration) {
+    if (playbackSequence !== aPlaybackSequence || currentVideo !== videoA || isReturningToSelection) return;
+
+    if (!Number.isFinite(videoA.duration) || videoA.duration <= 0) {
 
       requestAnimationFrame(watch);
 
@@ -4015,8 +4023,6 @@ function playSeamlessMovie(srcA, srcL, movId) {
     requestAnimationFrame(watch);
 
   };
-
-  watch();
 
   // 次メッセージ
 }

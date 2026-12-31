@@ -35,6 +35,8 @@ function setup() {
     loopWarmupTokens: new WeakMap(), loopWatchActive: false, loopPlaybackSequence: 0,
     activeLoopVideo: l1, standbyLoopVideo: l2, videoL1: l1, videoL2: l2, videoA: a,
     HTMLMediaElement: { HAVE_CURRENT_DATA: 2 },
+    isReturningToSelection: false,
+    playEventVideo: (video, valid, onStarted) => video.play().then(() => { if (valid()) onStarted(); }),
     setLoopVideoSource() {}, prepareStandbyLoopVideo() {}, watchLoopSeamless() {},
     requestAnimationFrame: callback => frames.push(callback),
     setTimeout: callback => timers.push(callback)

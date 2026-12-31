@@ -546,6 +546,23 @@ body.event-rank-result .eventLevelStatus {
   height: 100%;
 }
 
+#eventVideoRetry {
+  position: absolute;
+  z-index: 150;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: 14px 24px;
+  border: 1px solid rgba(255, 255, 255, .8);
+  border-radius: 8px;
+  color: #fff;
+  background: rgba(30, 30, 45, .88);
+  font: 600 16px sans-serif;
+  white-space: nowrap;
+}
+
+#eventVideoRetry[hidden] { display: none; }
+
 #videoArea {
   position: absolute;
   inset: 0;

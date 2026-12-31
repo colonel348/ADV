@@ -14,9 +14,11 @@ const files = { '/background.mp4': path.join(eventDir, '11.evt-B.mp4'), '/loop.m
 const source = fs.readFileSync(path.join(root, 'js/event.js'), 'utf8');
 const part = (start, end) => source.slice(source.indexOf(start), source.indexOf(end));
 const functions = [
+  part('function clearVideoPlaybackRecovery(', 'let autoTimer = null;'),
   part('function setLoopVideoSource(', 'function prepareLoopVideos('),
   part('function prepareLoopVideos(', 'function prepareStandbyLoopVideo('),
   part('function cancelLoopWarmup(', 'function clearSpecialSceneTimers('),
+  part('function runAfterVideoFrame(', 'function prepareOpeningMainVideo('),
   part('function playOpeningLoopMovie(', 'function showCurrent('),
   part('function runAfterLoopPlaybackConfirmed(', 'function watchLoopSeamless(')
 ].join('\n');
@@ -39,6 +41,7 @@ const server = http.createServer((req, res) => {
     const videoL1=document.getElementById('l1'),videoL2=document.getElementById('l2');
     let activeLoopVideo=videoL1,standbyLoopVideo=videoL2,currentVideo=videoB;
     let loopWatchActive=false,loopPlaybackSequence=0,openingSceneTransitionActive=true,isBusy=true;
+    let videoPlaybackRecovery=null,currentData=[],isReturningToSelection=false;
     const loopWarmupTokens=new WeakMap(),eventVideoPrefetcher=null,OPENING_CROSS_FADE_TIME=500;
     function refreshEventVideoPrefetch() {} function watchLoopSeamless() {}
     function prepareStandbyLoopVideo(src) { setLoopVideoSource(standbyLoopVideo, src); }
